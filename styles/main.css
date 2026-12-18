@@ -1149,3 +1149,39 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 
 .at-group { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); }
 .at-select { flex: 1; min-width: 0; background: var(--bg-card); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 6px; font-size: 11.5px; }
+
+
+/* FIX SCROLL: tab Layers + panel Auto Trace (mobile & desktop) */
+.right-drawer { min-height: 0; }
+#pane-layers.active {
+  display: block;                 /* seluruh tab jadi satu area scroll */
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;            /* izinkan geser vertikal dengan jari */
+  scrollbar-width: thin;
+}
+#pane-layers .layer-toolbar {
+  position: sticky; top: 0; z-index: 3;
+  background: var(--bg-panel);
+}
+#pane-layers .autotrace-box,
+#pane-layers .layer-props-box { flex: none; }
+#pane-layers .layer-list {
+  flex: none;
+  min-height: 140px;
+  max-height: 280px;              /* daftar layer scroll sendiri, tidak menekan panel trace */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+#pane-layers .layer-footer-actions {
+  position: sticky; bottom: 0; z-index: 3;
+}
+/* slider tetap bisa digeser horizontal tanpa mengunci scroll vertikal */
+#pane-layers input[type="range"] { touch-action: pan-y; }
+#pane-layers .acc-body { overflow: visible; }
+#pane-layers .autotrace-box .acc-body { padding-bottom: 14px; }
