@@ -1185,3 +1185,17 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 #pane-layers input[type="range"] { touch-action: pan-y; }
 #pane-layers .acc-body { overflow: visible; }
 #pane-layers .autotrace-box .acc-body { padding-bottom: 14px; }
+
+/* TIMELAPSE: kontrol & daftar layer */
+.timelapse-controls { flex-wrap: wrap; }
+.timelapse-controls .btn-secondary {
+  background: var(--bg-card); color: var(--text); border: 1px solid var(--border);
+  padding: 7px 14px; border-radius: 6px; cursor: pointer;
+}
+.tl-progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent, #7c5cff); }
+.timelapse-options { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--text); }
+.timelapse-options label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.tl-layers-summary { margin-top: 8px; font-size: 12px; opacity: .8; }
+.tl-layer-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; max-height: 84px; overflow-y: auto; }
+.tl-chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--bg-card); border: 1px solid var(--border); }
+.tl-chip.off { opacity: .5; text-decoration: line-through; }

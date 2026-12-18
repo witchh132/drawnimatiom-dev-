@@ -2568,47 +2568,29 @@
     }
   };
 
-  // --- TIMELAPSE REPLAY ---
-  let tlRaf = null;
+  // --- TIMELAPSE REPLAY (animasi tarik garis natural, semua layer) ---
+  const timelapse = STUDIO.Timelapse.create({
+    canvas: document.getElementById('timelapse-canvas'),
+    getLayerManager: () => layerManager,
+    getSpeed: () => +document.getElementById('sel-tl-speed').value || 1,
+    showTip: () => document.getElementById('chk-tl-tip').checked,
+    includeHidden: () => document.getElementById('chk-tl-hidden').checked,
+    isOpen: () => !document.getElementById('modal-timelapse').classList.contains('hidden'),
+    els: {
+      label: document.getElementById('lbl-tl-progress'),
+      progress: document.getElementById('tl-progress-bar'),
+      pause: document.getElementById('btn-tl-pause'),
+      layers: document.getElementById('lbl-tl-layers'),
+      layerList: document.getElementById('tl-layer-list')
+    }
+  });
   document.getElementById('btn-timelapse').onclick = () => {
     document.getElementById('modal-timelapse').classList.remove('hidden');
-    startTimelapse();
+    timelapse.start();
   };
-  document.getElementById('btn-tl-play').onclick = startTimelapse;
-
-  function startTimelapse() {
-    if (tlRaf) cancelAnimationFrame(tlRaf);
-    const tlCanvas = document.getElementById('timelapse-canvas');
-    tlCanvas.width = layerManager.width;
-    tlCanvas.height = layerManager.height;
-    const tCtx = tlCanvas.getContext('2d');
-
-    const allStrokes = [];
-    layerManager.layers.forEach((l, li) => {
-      if (!l.visible) return;
-      l.strokes.forEach(s => allStrokes.push({ stroke: s, layerIndex: li }));
-    });
-    allStrokes.sort((a, b) => (a.stroke.id || 0) - (b.stroke.id || 0));
-
-    let idx = 0;
-    const lbl = document.getElementById('lbl-tl-progress');
-    const step = () => {
-      if (document.getElementById('modal-timelapse').classList.contains('hidden')) return;
-      tCtx.fillStyle = layerManager.bgColor === 'transparent' ? '#ffffff' : layerManager.bgColor;
-      tCtx.fillRect(0, 0, tlCanvas.width, tlCanvas.height);
-
-      const speed = +document.getElementById('sel-tl-speed').value || 2;
-      idx = Math.min(allStrokes.length, idx + speed);
-      for (let i = 0; i < idx; i++) {
-        Brushes.renderStroke(tCtx, allStrokes[i].stroke, null);
-      }
-      lbl.textContent = `${idx} / ${allStrokes.length} stroke`;
-      if (idx < allStrokes.length) {
-        tlRaf = requestAnimationFrame(step);
-      }
-    };
-    tlRaf = requestAnimationFrame(step);
-  }
+  document.getElementById('btn-tl-play').onclick = () => timelapse.start();
+  document.getElementById('btn-tl-pause').onclick = () => timelapse.togglePause();
+  document.getElementById('chk-tl-hidden').onchange = () => timelapse.start();
 
   // --- KEYBOARD SHORTCUTS ---
   window.addEventListener('keydown', e => {

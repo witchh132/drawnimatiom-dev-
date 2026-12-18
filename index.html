@@ -783,14 +783,24 @@
         </div>
         <div class="timelapse-controls">
           <button id="btn-tl-play" class="btn-primary">Putar Ulang</button>
-          <select id="sel-tl-speed">
-            <option value="1">1x</option>
-            <option value="2" selected>2x</option>
+          <button id="btn-tl-pause" class="btn-secondary" type="button">Jeda</button>
+          <select id="sel-tl-speed" title="Kecepatan">
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1x</option>
+            <option value="2">2x</option>
             <option value="5">5x</option>
             <option value="10">10x</option>
+            <option value="20">20x</option>
           </select>
           <span id="lbl-tl-progress">0 / 0 stroke</span>
         </div>
+        <progress id="tl-progress-bar" class="tl-progress" value="0" max="1"></progress>
+        <div class="timelapse-options">
+          <label><input type="checkbox" id="chk-tl-tip" checked> Tampilkan ujung pena</label>
+          <label><input type="checkbox" id="chk-tl-hidden"> Sertakan layer tersembunyi</label>
+        </div>
+        <div id="lbl-tl-layers" class="tl-layers-summary"></div>
+        <div id="tl-layer-list" class="tl-layer-list"></div>
       </div>
     </div>
   </div>
@@ -1070,6 +1080,7 @@
   <script defer src="js/tools.js"></script>
   <script defer src="js/export.js"></script>
   <script defer src="js/autotrace.js"></script>
+  <script defer src="js/timelapse.js"></script>
   <script defer src="js/app.js"></script>
 </body>
 </html>
