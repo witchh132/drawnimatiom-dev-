@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Drawnimation Studio — Drawing & Live Animation</title>
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body>
+  <div id="app" class="studio-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-gallery" class="icon-btn accent-subtle" title="Kanvas Baru / Galeri Proyek (Ctrl+N)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="btn-label">Kanvas</span>
+        </button>
+
+        <div class="divider-v"></div>
+
+        <button id="btn-undo" class="icon-btn history-btn" title="Undo (Ctrl+Z / Ketuk 2 jari)" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+        </button>
+        <button id="btn-redo" class="icon-btn history-btn" title="Redo (Ctrl+Y / Ketuk 3 jari)" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+        </button>
+
+        <div class="divider-v"></div>
+
+        <!-- Stabilizer & Taper Quick Popover Trigger -->
+        <div class="popover-anchor">
+          <button id="btn-stabilizer" class="icon-btn" title="Stabilizer & Taper (ibisPaint)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17c3-9 6-9 9 0s6 9 9 0"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+            <span class="btn-label">Stabilizer <b id="lbl-stab">4</b></span>
+          </button>
+          <div id="pop-stabilizer" class="floating-popover hidden">
+            <div class="pop-header">Stabilizer & Force Fade</div>
+            <div class="control-row">
+              <label>Stabilizer <span id="val-stab">4</span></label>
+              <input id="inp-stab" type="range" min="0" max="10" step="1" value="4" />
+            </div>
+            <div class="control-row">
+              <label>Taper Awal <span id="val-taper-start">35%</span></label>
+              <input id="inp-taper-start" type="range" min="0" max="100" step="5" value="35" />
+            </div>
+            <div class="control-row">
+              <label>Taper Akhir <span id="val-taper-end">45%</span></label>
+              <input id="inp-taper-end" type="range" min="0" max="100" step="5" value="45" />
+            </div>
+            <label class="switch-row">
+              <span>Simulasi Tekanan (Kecepatan)</span>
+              <input id="chk-velocity-pressure" type="checkbox" checked />
+            </label>
+          </div>
+        </div>
+
+        <!-- Symmetry & Ruler Popover Trigger -->
+        <div class="popover-anchor">
+          <button id="btn-symmetry" class="icon-btn" title="Penggaris & Simetri">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="2" x2="12" y2="22" stroke-dasharray="3 3"/><path d="M5 7l4 5-4 5"/><path d="M19 7l-4 5 4 5"/></svg>
+            <span class="btn-label">Simetri</span>
+          </button>
+          <div id="pop-symmetry" class="floating-popover hidden">
+            <div class="pop-header">Penggaris & Simetri</div>
+            <div class="seg-grid">
+              <button class="seg-btn active" data-sym="none">Off</button>
+              <button class="seg-btn" data-sym="vertical">Vertikal</button>
+              <button class="seg-btn" data-sym="horizontal">Horiz</button>
+              <button class="seg-btn" data-sym="quad">4-Arah</button>
+              <button class="seg-btn" data-sym="radial">Kaleido</button>
+              <button class="seg-btn" data-sym="line">Garis Lurus</button>
+            </div>
+            <div id="radial-count-wrap" class="control-row hidden">
+              <label>Jumlah Segmen <span id="val-radial">6</span></label>
+              <input id="inp-radial" type="range" min="3" max="12" step="1" value="6" />
+            </div>
+            <label class="switch-row">
+              <span>Tampilkan Grid Kanvas</span>
+              <input id="chk-grid" type="checkbox" />
+            </label>
+          </div>
+        </div>
+
+        <button id="btn-flip-view" class="icon-btn" title="Flip Tampilan Kanvas (Cek Proporsi)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M8 7l-5 5 5 5V7z"/><path d="M16 7l5 5-5 5V7z" opacity="0.45"/></svg>
+        </button>
+
+        <!-- Rotate View Popover -->
+        <div class="popover-anchor">
+          <button id="btn-rotate-view" class="icon-btn" title="Putar Tampilan Kanvas (Tahan R + Seret / Putar 2 Jari)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+            <span class="btn-label" id="lbl-rot">0°</span>
+          </button>
+          <div id="pop-rotate" class="floating-popover hidden">
+            <div class="pop-header">Putar Tampilan Kanvas</div>
+            <div class="control-row">
+              <label>Sudut Putar <span id="val-view-rot">0°</span></label>
+              <input id="inp-view-rot" type="range" min="-180" max="180" step="1" value="0" />
+            </div>
+            <div class="rot-preset-row">
+              <button class="seg-btn" data-rot="-90">-90°</button>
+              <button class="seg-btn" data-rot="-15">-15°</button>
+              <button class="seg-btn" data-rot="0">0°</button>
+              <button class="seg-btn" data-rot="15">+15°</button>
+              <button class="seg-btn" data-rot="90">+90°</button>
+            </div>
+            <small class="pop-hint">Tips: Tahan <b>R</b> + seret di kanvas atau putar dengan <b>2 jari</b> di HP/tablet.</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- CENTER: SIGNATURE ANIMATION / JIGGLE PILL -->
+      <div class="topbar-center">
+        <div class="jiggle-pill" id="jiggle-pill">
+          <button id="btn-jiggle-toggle" class="jiggle-main-btn" title="Aktifkan/Matikan Animasi Jiggle (Saat menggambar atau setelah selesai)">
+            <span class="pulse-dot"></span>
+            <span id="lbl-jiggle-status">Jiggle: OFF</span>
+          </button>
+          <button id="btn-jiggle-play" class="jiggle-sub-btn" title="Play / Pause Preview Animasi">
+            <svg id="icon-play" viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+            <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          </button>
+          <button id="btn-open-anim-panel" class="jiggle-sub-btn" title="Pengaturan & Variasi Animasi">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6l2.1 2.1M5.6 18.4l2.1-2.1m8.6-8.6l2.1-2.1"/></svg>
+            <span>Variasi</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- RIGHT: VIEWPORT, TIMELAPSE, EXPORT -->
+      <div class="topbar-right">
+        <div class="zoom-badge" id="btn-reset-view" title="Reset Zoom & Rotasi (Ctrl+0)">
+          <span id="lbl-zoom">100%</span>
+        </div>
+
+        <button id="btn-timelapse" class="icon-btn" title="Putar Timelapse Speedpaint">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+          <span class="btn-label">Timelapse</span>
+        </button>
+
+        <button id="btn-filters" class="icon-btn" title="Filter & Efek Layer">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.2H22l-6.2 4.5 2.4 7.3L12 16.5 5.8 21l2.4-7.3L2 9.2h7.6z"/></svg>
+          <span class="btn-label">FX</span>
+        </button>
+
+        <button id="btn-export" class="icon-btn primary-btn" title="Ekspor PNG / GIF Animasi / Video WebM">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="btn-label">Ekspor</span>
+        </button>
+
+        <button id="btn-toggle-drawer" class="icon-btn" title="Buka / Tutup Panel Studio">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          <span class="btn-label">Studio</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- WORKSPACE BODY -->
+    <div class="workspace-body">
+      <!-- LEFT TOOL DOCK (ibisPaint Style) -->
+      <aside class="tool-dock" id="tool-dock">
+        <button class="tool-btn active" data-tool="brush" title="Kuas / Brush (B)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3z"/><path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"/></svg>
+          <span>Brush</span>
+        </button>
+        <button class="tool-btn" data-tool="eraser" title="Penghapus / Eraser (E)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l6 6c.6.6.6 1.5 0 2.1L14 20"/><path d="M9 11l6 6"/></svg>
+          <span>Hapus</span>
+        </button>
+        <button class="tool-btn" data-tool="smudge" title="Smudge / Blend (S)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+          <span>Smudge</span>
+        </button>
+        <button class="tool-btn" data-tool="fill" title="Bucket / Isi Warna (G)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"/><path d="M5 2l5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"/></svg>
+          <span>Bucket</span>
+        </button>
+        <button class="tool-btn" data-tool="eyedropper" title="Pipet Warna / Eyedropper (I / Alt)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3-3 3 3-3 3"/><path d="M12 5l7 7"/></svg>
+          <span>Pipet</span>
+        </button>
+        <div class="tool-sep"></div>
+        <button class="tool-btn" data-tool="lasso" title="Seleksi Lasso / Kotak (L)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/></svg>
+          <span>Seleksi</span>
+        </button>
+        <button class="tool-btn" data-tool="transform" title="Transform / Geser & Skala Layer (V)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+          <span>Transform</span>
+        </button>
+        <button class="tool-btn" data-tool="shape" title="Bentuk / Shape (U)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="9" height="9" rx="1.5"/><circle cx="16.5" cy="16.5" r="4.5"/></svg>
+          <span>Bentuk</span>
+        </button>
+        <button class="tool-btn" data-tool="text" title="Teks (T)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          <span>Teks</span>
+        </button>
+        <div class="tool-sep"></div>
+        <button class="tool-btn" data-tool="hand" title="Geser Kanvas / Hand (H / Space)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+          <span>Geser</span>
+        </button>
+      </aside>
+
+      <!-- MAIN VIEWPORT -->
+      <main class="canvas-viewport" id="canvas-viewport">
+        <div class="canvas-stage" id="canvas-stage">
+          <canvas id="bg-checker-canvas"></canvas>
+          <canvas id="main-display-canvas"></canvas>
+          <canvas id="overlay-canvas"></canvas>
+        </div>
+
+        <!-- TOP CANVAS HUD STACK (Contextual Sub-Toolbar + Selection / Transform Actions) -->
+        <div class="canvas-top-hud" id="canvas-top-hud">
+          <div id="context-bar" class="context-bar hidden"></div>
+
+          <div id="selection-actions" class="selection-actions hidden">
+            <button id="sel-fill">Isi Warna</button>
+            <button id="sel-clear">Hapus Isi</button>
+            <button id="sel-invert">Balik</button>
+            <button id="sel-deselect" class="primary">Selesai</button>
+          </div>
+
+          <div id="transform-actions" class="selection-actions hidden">
+            <button id="tr-flip-h">Flip H</button>
+            <button id="tr-flip-v">Flip V</button>
+            <button id="tr-rot-90">Putar 90°</button>
+            <button id="tr-reset">Reset</button>
+            <button id="tr-cancel" class="danger">Batal</button>
+            <button id="tr-apply" class="primary">Terapkan</button>
+          </div>
+
+          <div id="brush-capture-hud" class="selection-actions hidden">
+            <span class="hud-note">Mode Lukis Brush: Gambar di kanvas</span>
+            <button id="bcap-cancel" class="danger">Batal</button>
+            <button id="bcap-finish" class="primary">Jadikan Brush</button>
+          </div>
+        </div>
+
+        <!-- Eyedropper Loupe -->
+        <div id="eyedropper-loupe" class="eyedropper-loupe hidden">
+          <span id="loupe-hex">#000000</span>
+        </div>
+
+        <!-- Brush Cursor Ring -->
+        <div id="brush-cursor" class="brush-cursor hidden"></div>
+
+        <!-- QUICK POPOVER 1: BRUSH PICKER (FROM BOTTOM BAR) -->
+        <div id="quick-pop-brushes" class="bottom-quick-popover hidden">
+          <div class="qpop-header">
+            <strong>Pilih Brush Cepat</strong>
+            <div class="qpop-head-actions">
+              <button id="qpop-btn-new-brush" class="qpop-mini-btn" title="Buat Custom Brush">+ Custom</button>
+              <button id="qpop-btn-import-brush" class="qpop-mini-btn" title="Impor Brush">Impor</button>
+              <button class="qpop-close" data-qclose="quick-pop-brushes">✕</button>
+            </div>
+          </div>
+          <div class="qpop-cat-row" id="qpop-brush-cats"></div>
+          <div class="qpop-brush-grid" id="qpop-brush-grid"></div>
+        </div>
+
+        <!-- QUICK POPOVER 2: COLOR PICKER (FROM BOTTOM BAR) -->
+        <div id="quick-pop-color" class="bottom-quick-popover qpop-compact hidden">
+          <div class="qpop-header">
+            <strong>Pilih Warna Cepat</strong>
+            <button class="qpop-close" data-qclose="quick-pop-color">✕</button>
+          </div>
+          <div class="qpop-color-body">
+            <canvas id="qpop-sv-canvas" width="220" height="130"></canvas>
+            <canvas id="qpop-hue-canvas" width="220" height="18"></canvas>
+            <div class="color-hex-row">
+              <div id="qpop-color-box" class="color-preview-box"></div>
+              <input id="qpop-inp-hex" type="text" value="#111111" maxlength="7" />
+            </div>
+            <div class="swatch-grid" id="qpop-swatch-grid"></div>
+          </div>
+        </div>
+
+        <!-- QUICK POPOVER 3: LAYERS MANAGER (FROM BOTTOM BAR) -->
+        <div id="quick-pop-layers" class="bottom-quick-popover qpop-compact hidden">
+          <div class="qpop-header">
+            <strong>Kelola Layer Cepat</strong>
+            <button class="qpop-close" data-qclose="quick-pop-layers">✕</button>
+          </div>
+          <div class="qpop-layer-actions">
+            <button id="qpop-layer-add">+ Layer</button>
+            <button id="qpop-layer-dup">Duplikat</button>
+            <button id="qpop-layer-up" title="Naikkan Layer">Naik ▲</button>
+            <button id="qpop-layer-down" title="Turunkan Layer">Turun ▼</button>
+            <button id="qpop-layer-merge">Gabung</button>
+            <button id="qpop-layer-del" class="danger">Hapus</button>
+          </div>
+          <div class="qpop-layer-list" id="qpop-layer-list"></div>
+        </div>
+
+        <!-- BOTTOM FLOATING QUICK BAR (ibisPaint signature!) -->
+        <div class="bottom-bar" id="bottom-bar">
+          <button id="btn-open-brushes" class="bottom-pill brush-trigger" title="Pilih Brush Langsung">
+            <span class="brush-icon-dot"></span>
+            <div class="brush-meta">
+              <small>Brush ▾</small>
+              <strong id="lbl-active-brush">Felt Pen</strong>
+            </div>
+          </button>
+
+          <div class="bottom-row-break"></div>
+
+          <div class="slider-group slider-size">
+            <div class="slider-header">
+              <span>Ukuran</span>
+              <span id="lbl-size">8 px</span>
+            </div>
+            <input id="inp-size" type="range" min="1" max="200" value="8" />
+          </div>
+
+          <div class="slider-group slider-opacity">
+            <div class="slider-header">
+              <span>Opasitas</span>
+              <span id="lbl-opacity">100%</span>
+            </div>
+            <input id="inp-opacity" type="range" min="1" max="100" value="100" />
+          </div>
+
+          <button id="btn-open-color" class="color-swatch-btn" title="Pilih Warna Langsung">
+            <span id="active-color-preview" class="swatch-circle"></span>
+          </button>
+
+          <button id="btn-toggle-layers" class="bottom-pill layer-trigger" title="Pilih & Kelola Layer Langsung">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span class="layer-count-badge" id="lbl-layer-count">2</span>
+          </button>
+        </div>
+      </main>
+
+      <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+
+      <!-- RIGHT DOCKABLE STUDIO PANELS (Brushes / Colors / Layers / Animation) -->
+      <aside class="right-drawer" id="right-drawer">
+        <div class="drawer-tabs">
+          <button class="dtab active" data-tab="anim">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            Animasi
+          </button>
+          <button class="dtab" data-tab="brushes">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 2l4 4-11 11H7v-4L18 2z"/></svg>
+            Brushes
+          </button>
+          <button class="dtab" data-tab="color">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+            Warna
+          </button>
+          <button class="dtab" data-tab="layers">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/></svg>
+            Layers
+          </button>
+          <button id="btn-close-drawer" class="drawer-close-btn" title="Tutup Panel">✕</button>
+        </div>
+
+        <!-- TAB 1: ANIMATION / JIGGLE STUDIO (SIGNATURE FEATURE) -->
+        <div class="drawer-pane active" id="pane-anim">
+          <div class="pane-scroll">
+            <div class="anim-hero-card">
+              <div class="anim-hero-top">
+                <div>
+                  <h3>Live Jiggle & Boil</h3>
+                  <p>Aktifkan saat menggambar atau setelah selesai menggambar!</p>
+                </div>
+                <label class="big-switch">
+                  <input id="chk-anim-master" type="checkbox" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="anim-target-pills">
+                <button class="pill-opt active" data-anim-scope="all">Semua Stroke</button>
+                <button class="pill-opt" data-anim-scope="tagged">Hanya yg Digambar saat ON</button>
+                <button class="pill-opt" data-anim-scope="raster-all">Termasuk Fill/Gambar</button>
+              </div>
+            </div>
+
+            <details class="acc-section" open>
+              <summary class="acc-summary">Variasi Animasi (9 Gaya)</summary>
+              <div class="acc-body">
+                <div class="anim-style-grid" id="anim-style-grid"></div>
+              </div>
+            </details>
+
+            <details class="acc-section">
+              <summary class="acc-summary">Kontrol Gerakan & Aksi Cepat</summary>
+              <div class="acc-body">
+                <div class="card-group">
+                  <div class="control-row">
+                    <label>Speed (Kecepatan) <span id="val-anim-speed">8 fps</span></label>
+                    <input id="inp-anim-speed" type="range" min="1" max="24" step="1" value="8" />
+                  </div>
+                  <div class="control-row">
+                    <label>Thickness (Ketebalan Boil) <span id="val-anim-thickness">35%</span></label>
+                    <input id="inp-anim-thickness" type="range" min="0" max="100" step="1" value="35" />
+                  </div>
+                  <div class="control-row">
+                    <label>Jiggle Strength (Amplitudo) <span id="val-anim-amp">2.2 px</span></label>
+                    <input id="inp-anim-amp" type="range" min="0.2" max="10" step="0.2" value="2.2" />
+                  </div>
+                  <div class="control-row">
+                    <label>Loop Frames <span id="val-anim-frames">4</span></label>
+                    <input id="inp-anim-frames" type="range" min="2" max="8" step="1" value="4" />
+                  </div>
+                </div>
+                <div class="quick-action-row">
+                  <button id="btn-apply-anim-existing" class="btn-secondary full-w" title="Tandai semua stroke yang sudah digambar agar ikut beranimasi">
+                    Terapkan Animasi ke Gambar yg Sudah Jadi
+                  </button>
+                  <button id="btn-bake-static" class="btn-ghost full-w" title="Hentikan & reset tag animasi per-stroke">
+                    Reset Tag Per-Stroke
+                  </button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- TAB 2: BRUSHES STUDIO (32+ BRUSHES + CUSTOM + IMPORT) -->
+        <div class="drawer-pane" id="pane-brushes">
+          <div class="brush-action-row">
+            <button id="btn-new-custom-brush" class="btn-primary">+ Custom</button>
+            <button id="btn-paint-as-brush" class="btn-secondary" title="Lukis di kanvas lalu jadikan brush">Lukis → Brush</button>
+            <button id="btn-open-import-brush" class="btn-secondary">Impor</button>
+          </div>
+          <div class="brush-search-bar">
+            <input id="inp-brush-search" type="search" placeholder="Cari brush (Felt, Custom, Multi...)" />
+          </div>
+          <div class="brush-cat-pills" id="brush-cat-pills"></div>
+          <div class="brush-list" id="brush-list"></div>
+          <details class="acc-section brush-tune-box">
+            <summary class="acc-summary">Pengaturan Brush Aktif</summary>
+            <div class="acc-body">
+              <div class="control-row">
+                <label>Jarak / Spacing <span id="val-b-spacing">12%</span></label>
+                <input id="inp-b-spacing" type="range" min="2" max="120" value="12" />
+              </div>
+              <div class="control-row">
+                <label>Jitter Posisi <span id="val-b-jitter">0%</span></label>
+                <input id="inp-b-jitter" type="range" min="0" max="100" value="0" />
+              </div>
+              <div class="control-row">
+                <label>Kekerasan / Hardness <span id="val-b-hard">90%</span></label>
+                <input id="inp-b-hard" type="range" min="10" max="100" value="90" />
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- TAB 3: COLOR STUDIO -->
+        <div class="drawer-pane" id="pane-color">
+          <div class="pane-scroll">
+            <div class="color-wheel-wrap">
+              <canvas id="color-sv-canvas" width="230" height="170"></canvas>
+              <canvas id="color-hue-canvas" width="230" height="22"></canvas>
+            </div>
+            <div class="color-hex-row">
+              <div id="color-new-box" class="color-preview-box"></div>
+              <input id="inp-hex" type="text" value="#111111" maxlength="7" />
+              <button id="btn-save-swatch" class="btn-secondary">+ Simpan</button>
+            </div>
+            <details class="acc-section">
+              <summary class="acc-summary">Slider RGB Detail</summary>
+              <div class="acc-body">
+                <div class="control-row">
+                  <label>R <span id="val-r">17</span></label>
+                  <input id="inp-r" type="range" min="0" max="255" value="17" />
+                </div>
+                <div class="control-row">
+                  <label>G <span id="val-g">17</span></label>
+                  <input id="inp-g" type="range" min="0" max="255" value="17" />
+                </div>
+                <div class="control-row">
+                  <label>B <span id="val-b">17</span></label>
+                  <input id="inp-b" type="range" min="0" max="255" value="17" />
+                </div>
+              </div>
+            </details>
+
+            <div class="section-title">Palet Warna</div>
+            <div class="palette-tabs">
+              <button class="pal-tab active" data-pal="saved">Tersimpan</button>
+              <button class="pal-tab" data-pal="anime">Anime</button>
+              <button class="pal-tab" data-pal="pastel">Pastel</button>
+              <button class="pal-tab" data-pal="neon">Neon</button>
+            </div>
+            <div class="swatch-grid" id="swatch-grid"></div>
+          </div>
+        </div>
+
+        <!-- TAB 4: LAYERS STUDIO -->
+        <div class="drawer-pane" id="pane-layers">
+          <div class="layer-toolbar">
+            <button id="btn-layer-add" title="Tambah Layer Baru">+ Layer</button>
+            <button id="btn-layer-dup" title="Duplikat Layer">Duplikat</button>
+            <button id="btn-layer-merge" title="Gabung ke Bawah">Gabung</button>
+            <button id="btn-layer-import" title="Impor Foto/Referensi ke Layer">Impor</button>
+            <input id="inp-import-img" type="file" accept="image/*" class="hidden" />
+          </div>
+
+          <details class="acc-section autotrace-box" id="autotrace-box" open>
+            <summary class="acc-summary">Auto Trace (Jiplak Outline)</summary>
+            <div class="acc-body">
+              <label class="at-toggle" title="Jika aktif, gambar yang diimpor langsung dijiplak outline-nya">
+                <input id="chk-autotrace" type="checkbox" />
+                <span>Aktifkan Auto Trace saat impor gambar</span>
+              </label>
+
+              <div class="at-group">Deteksi</div>
+              <div class="layer-prop-row">
+                <label class="tiny-lbl">Mode:</label>
+                <select id="sel-trace-mode" class="at-select">
+                  <option value="edges">Outline Tepi (foto / ilustrasi)</option>
+                  <option value="ink">Garis Tinta (sketsa / lineart)</option>
+                </select>
+              </div>
+              <div class="control-row">
+                <label>Sensitivitas <span id="val-trace-sens">55</span></label>
+                <input id="inp-trace-sens" type="range" min="5" max="100" value="55" />
+              </div>
+              <div class="control-row">
+                <label>Reduksi Noise (blur) <span id="val-trace-smooth">2</span></label>
+                <input id="inp-trace-smooth" type="range" min="0" max="5" value="2" />
+              </div>
+              <div class="control-row">
+                <label>Buang Garis Pendek <span id="val-trace-detail">12</span></label>
+                <input id="inp-trace-detail" type="range" min="3" max="80" value="12" />
+              </div>
+
+              <div class="at-group">Gaya &amp; Brush</div>
+              <div class="layer-prop-row">
+                <label class="tiny-lbl">Gaya:</label>
+                <select id="sel-trace-style" class="at-select"></select>
+              </div>
+              <div class="layer-prop-row">
+                <label class="tiny-lbl">Brush:</label>
+                <select id="sel-trace-brush" class="at-select"></select>
+              </div>
+              <div class="layer-prop-row">
+                <label class="tiny-lbl">Efek:</label>
+                <select id="sel-trace-effect" class="at-select">
+                  <option value="none">Rapi (bersih)</option>
+                  <option value="wobble">Goyang tangan</option>
+                  <option value="double">Sketsa ganda</option>
+                </select>
+              </div>
+              <div class="control-row">
+                <label>Tebal Garis <span id="val-trace-thick">3</span></label>
+                <input id="inp-trace-thick" type="range" min="1" max="24" value="3" />
+              </div>
+              <div class="control-row">
+                <label>Variasi Tebal (tekanan) <span id="val-trace-var">60</span></label>
+                <input id="inp-trace-var" type="range" min="0" max="100" value="60" />
+              </div>
+              <div class="control-row">
+                <label>Kehalusan Garis <span id="val-trace-curve">6</span></label>
+                <input id="inp-trace-curve" type="range" min="0" max="10" value="6" />
+              </div>
+              <label class="at-toggle">
+                <input id="chk-trace-corners" type="checkbox" checked />
+                <span>Pertahankan sudut tajam</span>
+              </label>
+
+              <div class="at-group">Warna</div>
+              <div class="layer-prop-row">
+                <select id="sel-trace-colormode" class="at-select">
+                  <option value="fixed">Warna tetap</option>
+                  <option value="brush">Ikuti warna brush</option>
+                  <option value="image">Dari gambar (outline berwarna)</option>
+                </select>
+                <input id="inp-trace-color" type="color" value="#111111" />
+              </div>
+              <label class="at-toggle">
+                <input id="chk-trace-hide" type="checkbox" checked />
+                <span>Sembunyikan gambar asli (outline saja)</span>
+              </label>
+
+              <div class="at-actions">
+                <button id="btn-trace-active" class="btn-primary full-w" title="Jiplak outline dari layer yang sedang dipilih">Trace Layer Aktif</button>
+                <button id="btn-trace-redo" class="btn-secondary full-w" title="Ulangi trace terakhir dengan pengaturan saat ini">Trace Ulang</button>
+              </div>
+              <small class="at-hint">Hasil jiplakan berupa stroke vektor di layer baru, jadi bisa ikut dianimasikan (jiggle/boil), dihapus, atau digambar ulang. Mengubah pengaturan akan memperbarui jiplakan terakhir secara otomatis.</small>
+            </div>
+          </details>
+
+          <details class="acc-section layer-props-box">
+            <summary class="acc-summary">Properti Layer (Blend / Opasitas / Clip)</summary>
+            <div class="acc-body">
+              <div class="layer-prop-row">
+                <select id="sel-blend-mode" title="Mode Campuran (Blend Mode)">
+                  <option value="source-over">Normal</option>
+                  <option value="multiply">Multiply</option>
+                  <option value="screen">Screen</option>
+                  <option value="overlay">Overlay</option>
+                  <option value="darken">Darken</option>
+                  <option value="lighten">Lighten</option>
+                  <option value="color-dodge">Color Dodge (Add)</option>
+                  <option value="color-burn">Color Burn</option>
+                  <option value="hard-light">Hard Light</option>
+                  <option value="soft-light">Soft Light</option>
+                  <option value="difference">Difference</option>
+                  <option value="hue">Hue</option>
+                  <option value="saturation">Saturation</option>
+                  <option value="color">Color</option>
+                  <option value="luminosity">Luminosity</option>
+                </select>
+                <div class="layer-flags">
+                  <button id="btn-layer-clip" class="flag-btn" title="Clipping Mask (Potong ke layer bawah)">Clip</button>
+                  <button id="btn-layer-alpha" class="flag-btn" title="Alpha Lock (Kunci piksel transparan)">Alpha</button>
+                </div>
+              </div>
+              <div class="control-row">
+                <label>Opasitas Layer <span id="val-layer-op">100%</span></label>
+                <input id="inp-layer-op" type="range" min="0" max="100" value="100" />
+              </div>
+              <div class="layer-prop-row">
+                <label class="tiny-lbl">Animasi Layer:</label>
+                <select id="sel-layer-anim">
+                  <option value="inherit">Ikuti Global</option>
+                  <option value="on">Selalu Aktif (Jiggle)</option>
+                  <option value="off">Selalu Statis (Diam)</option>
+                </select>
+              </div>
+            </div>
+          </details>
+
+          <div class="layer-list" id="layer-list"></div>
+
+          <div class="layer-footer-actions">
+            <button id="btn-layer-up" title="Naikkan Layer">Naik ▲</button>
+            <button id="btn-layer-down" title="Turunkan Layer">Turun ▼</button>
+            <button id="btn-layer-clear" title="Bersihkan Isi Layer">Bersihkan</button>
+            <button id="btn-layer-del" class="danger" title="Hapus Layer">Hapus</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="studio-credit-bar">
+      <span>created by <strong>Wahyu</strong> (<a href="https://instagram.com/witchh132" target="_blank" rel="noopener noreferrer">@witchh132</a>)</span>
+    </footer>
+  </div>
+
+  <!-- MODALS -->
+  <!-- 1. New Canvas / Gallery Modal -->
+  <div id="modal-canvas" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Buat Kanvas Baru & Preset ibisPaint</h2>
+        <button class="modal-close" data-close="modal-canvas">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="preset-grid">
+          <button class="preset-card" data-w="1080" data-h="1080"><strong>1:1 Square</strong><span>1080 × 1080</span></button>
+          <button class="preset-card" data-w="1080" data-h="1920"><strong>9:16 TikTok / Reels</strong><span>1080 × 1920</span></button>
+          <button class="preset-card" data-w="1600" data-h="900"><strong>16:9 HD</strong><span>1600 × 900</span></button>
+          <button class="preset-card" data-w="1200" data-h="1600"><strong>3:4 Ilustrasi / Manga</strong><span>1200 × 1600</span></button>
+          <button class="preset-card" data-w="1280" data-h="1280"><strong>Sticker / Icon</strong><span>1280 × 1280</span></button>
+          <button class="preset-card" data-w="1920" data-h="1080"><strong>Full HD 1080p</strong><span>1920 × 1080</span></button>
+        </div>
+        <div class="custom-size-row">
+          <label>Lebar <input id="new-w" type="number" min="128" max="4096" value="1200" /></label>
+          <label>Tinggi <input id="new-h" type="number" min="128" max="4096" value="1200" /></label>
+          <label>Latar
+            <select id="new-bg">
+              <option value="#ffffff">Putih (#FFFFFF)</option>
+              <option value="#f6f4ef">Kertas Sketch (#F6F4EF)</option>
+              <option value="#14151a">Gelap (#14151A)</option>
+              <option value="transparent">Transparan</option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-actions-row">
+          <button id="btn-load-project" class="btn-secondary">Buka Proyek (.json)</button>
+          <input id="inp-load-project" type="file" accept=".json" class="hidden" />
+          <button id="btn-create-canvas" class="btn-primary">Buat Kanvas Baru</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Filters / FX Modal -->
+  <div id="modal-filters" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Filter & Efek Layer (FX)</h2>
+        <button class="modal-close" data-close="modal-filters">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="fx-grid">
+          <button class="fx-btn" data-fx="grayscale">Hitam Putih (Grayscale)</button>
+          <button class="fx-btn" data-fx="invert">Invert Warna</button>
+          <button class="fx-btn" data-fx="sepia">Sepia Hangat</button>
+          <button class="fx-btn" data-fx="line-extract">Ekstrak Lineart (Putih → Transparan)</button>
+          <button class="fx-btn" data-fx="halftone">Manga Screentone / Halftone</button>
+          <button class="fx-btn" data-fx="pixelate">Mosaic / Pixelate</button>
+          <button class="fx-btn" data-fx="blur">Gaussian Blur Halus</button>
+          <button class="fx-btn" data-fx="glow">Neon Glow Layer</button>
+          <button class="fx-btn" data-fx="drop-shadow">Drop Shadow</button>
+        </div>
+        <div class="section-title" style="margin-top:12px;">Penyesuaian Warna (HSB / Kontras)</div>
+        <div class="control-row">
+          <label>Kecerahan <span id="val-fx-bright">0</span></label>
+          <input id="inp-fx-bright" type="range" min="-100" max="100" value="0" />
+        </div>
+        <div class="control-row">
+          <label>Kontras <span id="val-fx-contrast">0</span></label>
+          <input id="inp-fx-contrast" type="range" min="-100" max="100" value="0" />
+        </div>
+        <div class="control-row">
+          <label>Saturasi <span id="val-fx-sat">0</span></label>
+          <input id="inp-fx-sat" type="range" min="-100" max="100" value="0" />
+        </div>
+        <div class="modal-actions-row">
+          <button id="btn-apply-hsb" class="btn-primary">Terapkan Penyesuaian ke Layer Aktif</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Export Studio Modal -->
+  <div id="modal-export" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Ekspor Gambar & Animasi</h2>
+        <button class="modal-close" data-close="modal-export">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="export-options">
+          <div class="export-card">
+            <h3>GIF Animasi (Jiggle Loop)</h3>
+            <p>Mengekspor animasi boil/jiggle langsung menjadi file <code>.gif</code> yang siap dibagikan ke WhatsApp/TikTok/Discord.</p>
+            <div class="export-meta-row">
+              <label>Durasi Loop:
+                <select id="exp-gif-dur">
+                  <option value="1">1.0 detik</option>
+                  <option value="2" selected>2.0 detik</option>
+                  <option value="3">3.0 detik</option>
+                </select>
+              </label>
+              <label><input id="exp-gif-trans" type="checkbox" /> Latar Transparan</label>
+            </div>
+            <button id="btn-exp-gif" class="btn-primary full-w">Download GIF Animasi</button>
+          </div>
+
+          <div class="export-card">
+            <h3>Video WebM (Animasi HD)</h3>
+            <p>Merekam animasi kanvas beresolusi penuh dalam format video <code>.webm</code>.</p>
+            <button id="btn-exp-webm" class="btn-secondary full-w">Rekam & Download Video (3 dtk)</button>
+          </div>
+
+          <div class="export-card">
+            <h3>Gambar Statis & Proyek</h3>
+            <div class="export-btn-row">
+              <button id="btn-exp-png" class="btn-secondary">PNG (Dengan Latar)</button>
+              <button id="btn-exp-png-trans" class="btn-secondary">PNG Transparan</button>
+              <button id="btn-exp-sheet" class="btn-secondary">Sprite Sheet Animasi</button>
+              <button id="btn-exp-json" class="btn-secondary">Simpan Proyek (.json)</button>
+            </div>
+          </div>
+        </div>
+        <div id="export-progress" class="export-progress hidden">
+          <span id="export-progress-text">Merender frame...</span>
+          <div class="progress-track"><div id="export-progress-bar" class="progress-fill"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Timelapse Replay Modal -->
+  <div id="modal-timelapse" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2>Timelapse Speedpaint Replay</h2>
+        <button class="modal-close" data-close="modal-timelapse">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="timelapse-stage">
+          <canvas id="timelapse-canvas"></canvas>
+        </div>
+        <div class="timelapse-controls">
+          <button id="btn-tl-play" class="btn-primary">Putar Ulang</button>
+          <select id="sel-tl-speed">
+            <option value="1">1x</option>
+            <option value="2" selected>2x</option>
+            <option value="5">5x</option>
+            <option value="10">10x</option>
+          </select>
+          <span id="lbl-tl-progress">0 / 0 stroke</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Text Input Modal -->
+  <div id="modal-text" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Tambah Teks</h2>
+        <button class="modal-close" data-close="modal-text">✕</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="inp-text-content" rows="3" placeholder="Ketik teks di sini..."></textarea>
+        <div class="custom-size-row">
+          <label>Font
+            <select id="inp-text-font">
+              <option value="Inter, system-ui, sans-serif">Modern Sans</option>
+              <option value="'Comic Sans MS', cursive, sans-serif">Comic / Manga</option>
+              <option value="Georgia, serif">Serif Klasik</option>
+              <option value="'Courier New', monospace">Monospace</option>
+              <option value="Impact, sans-serif">Poster Tebal</option>
+            </select>
+          </label>
+          <label>Ukuran <input id="inp-text-size" type="number" min="10" max="260" value="48" /></label>
+          <label><input id="inp-text-outline" type="checkbox" /> Outline Putih</label>
+        </div>
+        <div class="modal-actions-row">
+          <button id="btn-place-text" class="btn-primary">Tempel Teks</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Custom Multi-Color Brush Studio Modal -->
+  <div id="modal-custom-brush" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="cb-modal-title">Buat Custom Brush (Multi-Warna)</h2>
+        <button class="modal-close" data-close="modal-custom-brush">✕</button>
+      </div>
+      <div class="modal-body cb-body">
+        <div class="cb-preview-wrap">
+          <div class="cb-preview-head">
+            <span>Area Tes Coretan Langsung</span>
+            <button id="cb-clear-test" class="qpop-mini-btn">Bersihkan Tes</button>
+          </div>
+          <canvas id="cb-test-canvas" width="540" height="96"></canvas>
+        </div>
+
+        <div class="cb-grid-2">
+          <div class="cb-col">
+            <div class="control-row">
+              <label>Nama Brush</label>
+              <input id="cb-name" type="text" class="text-input" value="Brush Custom Baru" maxlength="32" />
+            </div>
+
+            <div class="cb-stamp-tools">
+              <button id="cb-btn-paint-canvas" class="btn-primary">Lukis di Kanvas</button>
+              <button id="cb-btn-draw-tip" class="btn-secondary">Pad Mini</button>
+              <button id="cb-btn-upload-tip" class="btn-secondary">Upload PNG</button>
+              <button id="cb-btn-from-layer" class="btn-secondary">Ambil Layer</button>
+              <input id="cb-inp-upload-tip" type="file" accept="image/*" class="hidden" />
+            </div>
+
+            <details class="acc-section">
+              <summary class="acc-summary">10 Bentuk Tip Bawaan</summary>
+              <div class="acc-body">
+                <div class="cb-tip-grid" id="cb-tip-grid">
+                  <button class="seg-btn active" data-tip="round">Bulat</button>
+                  <button class="seg-btn" data-tip="square">Kotak</button>
+                  <button class="seg-btn" data-tip="soft">Lembut</button>
+                  <button class="seg-btn" data-tip="star">Bintang</button>
+                  <button class="seg-btn" data-tip="heart">Hati</button>
+                  <button class="seg-btn" data-tip="triangle">Segitiga</button>
+                  <button class="seg-btn" data-tip="chisel">Chisel</button>
+                  <button class="seg-btn" data-tip="leaf">Daun</button>
+                  <button class="seg-btn" data-tip="sparkle">Kilau</button>
+                  <button class="seg-btn" data-tip="ring">Cincin</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- Mini Stamp Drawing Pad (Multi-color tip creator!) -->
+            <div id="cb-stamp-pad-box" class="cb-stamp-pad-box hidden">
+              <div class="cb-stamp-pad-bar">
+                <input id="cb-pad-color" type="color" value="#ff2a85" title="Warna Kuas Tip" />
+                <input id="cb-pad-size" type="range" min="2" max="24" value="8" title="Ukuran Kuas Tip" />
+                <button id="cb-pad-eraser" class="qpop-mini-btn">Hapus</button>
+                <button id="cb-pad-clear" class="qpop-mini-btn">Reset</button>
+                <button id="cb-pad-apply" class="qpop-mini-btn accent">Pakai Tip Ini</button>
+              </div>
+              <canvas id="cb-stamp-pad" width="160" height="160"></canvas>
+            </div>
+
+            <div class="section-title">2. Pengaturan Multi-Warna</div>
+            <div class="control-row">
+              <label>Mode Warna Brush</label>
+              <select id="cb-color-mode" class="text-input">
+                <option value="single">1 Warna Tunggal</option>
+                <option value="cycle" selected>Gradasi Mengalir (Multi-Warna)</option>
+                <option value="parallel">Jalur Paralel (2–6 Garis Sekaligus)</option>
+                <option value="outline">Inti + Outline Otomatis (Stiker)</option>
+                <option value="random">Acak / Confetti (Multi-Warna)</option>
+                <option value="stamp-color">Warna Asli Gambar Stempel</option>
+              </select>
+            </div>
+
+            <div class="cb-colors-wrap">
+              <div class="cb-colors-head">
+                <span>Daftar Warna (Maks 6)</span>
+                <button id="cb-add-color" class="qpop-mini-btn accent">+ Warna</button>
+              </div>
+              <div id="cb-colors-list" class="cb-colors-list"></div>
+              <label class="switch-row">
+                <span>Warna ke-1 ikuti warna aktif di palet</span>
+                <input id="cb-use-active" type="checkbox" />
+              </label>
+              <label class="switch-row" id="cb-fullcolor-row">
+                <span>Simpan warna asli stempel gambar</span>
+                <input id="cb-stamp-fullcolor" type="checkbox" />
+              </label>
+            </div>
+          </div>
+
+          <div class="cb-col">
+            <details class="acc-section" open>
+              <summary class="acc-summary">Pengaturan Dasar (Ukuran & Jarak)</summary>
+              <div class="acc-body">
+                <div class="card-group">
+                  <div class="control-row">
+                    <label>Ukuran Default <span id="cb-v-size">18 px</span></label>
+                    <input id="cb-size" type="range" min="2" max="120" value="18" />
+                  </div>
+                  <div class="control-row">
+                    <label>Jarak / Spacing <span id="cb-v-spacing">10%</span></label>
+                    <input id="cb-spacing" type="range" min="3" max="150" value="10" />
+                  </div>
+                  <div class="control-row">
+                    <label>Kekerasan / Hardness <span id="cb-v-hard">92%</span></label>
+                    <input id="cb-hard" type="range" min="10" max="100" value="92" />
+                  </div>
+                  <div class="control-row">
+                    <label>Opasitas <span id="cb-v-alpha">100%</span></label>
+                    <input id="cb-alpha" type="range" min="10" max="100" value="100" />
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="acc-section">
+              <summary class="acc-summary">Dinamika Lanjutan (Tekanan, Taper, Jitter)</summary>
+              <div class="acc-body">
+                <div class="card-group">
+                  <div class="control-row">
+                    <label>Sensitivitas Tekanan <span id="cb-v-press">45%</span></label>
+                    <input id="cb-press" type="range" min="0" max="100" value="45" />
+                  </div>
+                  <div class="control-row">
+                    <label>Taper Awal <span id="cb-v-ts">20%</span></label>
+                    <input id="cb-ts" type="range" min="0" max="100" value="20" />
+                  </div>
+                  <div class="control-row">
+                    <label>Taper Akhir <span id="cb-v-te">25%</span></label>
+                    <input id="cb-te" type="range" min="0" max="100" value="25" />
+                  </div>
+                  <div class="control-row">
+                    <label>Jitter Posisi <span id="cb-v-jpos">0%</span></label>
+                    <input id="cb-jpos" type="range" min="0" max="100" value="0" />
+                  </div>
+                  <div class="control-row">
+                    <label>Jitter Ukuran <span id="cb-v-jsize">0%</span></label>
+                    <input id="cb-jsize" type="range" min="0" max="100" value="0" />
+                  </div>
+                  <div class="control-row">
+                    <label>Jitter Sudut <span id="cb-v-jang">0%</span></label>
+                    <input id="cb-jang" type="range" min="0" max="100" value="0" />
+                  </div>
+                  <div class="control-row">
+                    <label>Kepadatan Scatter <span id="cb-v-count">1</span></label>
+                    <input id="cb-count" type="range" min="1" max="8" value="1" />
+                  </div>
+                  <label class="switch-row">
+                    <span>Putar Tip Mengikuti Arah Garis</span>
+                    <input id="cb-follow-angle" type="checkbox" checked />
+                  </label>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div class="modal-actions-row">
+          <button id="cb-export-one" class="btn-secondary">Ekspor Brush (.json)</button>
+          <button id="cb-delete" class="btn-ghost danger-txt hidden">Hapus Brush</button>
+          <button id="cb-save" class="btn-primary">Simpan & Pakai Brush</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. Super Complete Import Brush Modal (File + QR Code ibisPaint) -->
+  <div id="modal-import-brush" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Impor Brush (File & QR Code ibisPaint)</h2>
+        <button class="modal-close" data-close="modal-import-brush">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="imp-tabs">
+          <button class="imp-tab active" data-imptab="file">File / Gambar / .abr / .gbr</button>
+          <button class="imp-tab" data-imptab="qr">QR Code ibisPaint</button>
+        </div>
+
+        <div id="imp-pane-file" class="imp-pane active">
+          <div class="imp-dropzone" id="imp-dropzone">
+            <strong>Pilih atau Seret File Brush ke Sini</strong>
+            <p>Mendukung: <code>.json</code> (Paket IbisMotion), <code>.png / .jpg / .webp / .svg</code> (Gambar Tip/Stiker), <code>.gbr</code> (GIMP Brush), dan <code>.abr</code> (Photoshop Brush bitmap).</p>
+            <button id="imp-browse-btn" class="btn-primary">Pilih File Brush...</button>
+            <input id="imp-file-input" type="file" multiple accept=".json,.png,.jpg,.jpeg,.webp,.svg,.gbr,.abr" class="hidden" />
+          </div>
+
+          <details class="acc-section" style="margin-top:8px;">
+            <summary class="acc-summary">Opsi Impor Gambar (PNG/JPG/SVG)</summary>
+            <div class="acc-body">
+              <label class="switch-row">
+                <span>Ekstrak Latar Putih → Transparan (untuk tekstur hitam-putih)</span>
+                <input id="imp-extract-alpha" type="checkbox" />
+              </label>
+              <label class="switch-row">
+                <span>Pertahankan Warna Asli Multi-Warna (Mode Stiker/Stempel)</span>
+                <input id="imp-full-color" type="checkbox" checked />
+              </label>
+            </div>
+          </details>
+        </div>
+
+        <div id="imp-pane-qr" class="imp-pane">
+          <div class="imp-dropzone" id="qr-dropzone">
+            <strong>Upload Gambar QR Brush ibisPaint / Scan Kamera</strong>
+            <p>Unggah screenshot/kartu QR Code brush ibisPaint atau pindai langsung dengan kamera.</p>
+            <div class="qr-btn-row">
+              <button id="qr-browse-btn" class="btn-primary">Upload Gambar QR</button>
+              <button id="qr-cam-btn" class="btn-secondary">Scan Kamera</button>
+              <input id="qr-file-input" type="file" accept="image/*" class="hidden" />
+            </div>
+            <div id="qr-cam-box" class="qr-cam-box hidden">
+              <video id="qr-video" autoplay playsinline muted></video>
+              <button id="qr-cam-stop" class="btn-ghost danger-txt">Hentikan Kamera</button>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <label>Atau Tempel Link / Teks Hasil Scan QR (<code>ibispaint://</code> / URL / JSON)</label>
+            <textarea id="qr-raw-text" rows="2" placeholder="Tempel hasil scan QR ibisPaint atau JSON brush di sini..."></textarea>
+          </div>
+          <div id="qr-status-box" class="qr-status-box hidden"></div>
+          <div class="qr-btn-row">
+            <button id="qr-parse-btn" class="btn-primary">Proses QR / Link Brush</button>
+            <button id="qr-use-card-tip" class="btn-secondary hidden">Ambil Gambar Tip dari Kartu</button>
+          </div>
+        </div>
+
+        <div class="modal-actions-row" style="justify-content: space-between;">
+          <button id="imp-export-all" class="btn-secondary">Ekspor Semua Custom (.json)</button>
+          <button class="btn-ghost modal-close" data-close="modal-import-brush">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script defer src="js/brushes.js"></script>
+  <script defer src="js/animator.js"></script>
+  <script defer src="js/layers.js"></script>
+  <script defer src="js/filters.js"></script>
+  <script defer src="js/tools.js"></script>
+  <script defer src="js/export.js"></script>
+  <script defer src="js/autotrace.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
