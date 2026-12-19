@@ -123,6 +123,7 @@
         }
         return {
           id: l.id,
+          cache: null,
           name: l.name,
           visible: l.visible,
           opacity: l.opacity,
@@ -135,6 +136,42 @@
         };
       })
     };
+  }
+
+  // Salinan cache render layer disimpan pada snapshot terbaru saja (batas memori), sehingga undo/redo
+  // cukup menempel gambar yang sudah jadi, tanpa menggambar ulang ratusan goresan.
+  const SNAP_CACHE_KEEP = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 5 : 10;
+  let lastHistoryOpEnd = 0;
+
+  function attachLayerCache(snap, layer) {
+    const item = snap.layers.find(it => it.id === layer.id);
+    if (!item || item.cache) return;
+    // Hanya valid bila layer persis sama dengan isi snapshot
+    if (layer._snapBase !== item.baseCanvas || layer._snapBaseVer !== layer.baseVer) return;
+    if (!sameStrokes(layer.strokes, item.strokes)) return;
+    layerManager.ensureStaticCache(layer);
+    if (layer.cacheDirty || layer.cachedStrokeCount !== item.strokes.length) return;
+    let sc = layer._snapCache;
+    if (!sc || sc.rev !== layer.cacheRev) {
+      const c = document.createElement('canvas');
+      c.width = layerManager.width;
+      c.height = layerManager.height;
+      c.getContext('2d').drawImage(layer.cacheCanvas, 0, 0);
+      sc = layer._snapCache = { canvas: c, rev: layer.cacheRev };
+    }
+    item.cache = sc.canvas;
+  }
+
+  function attachAllCaches(snap) {
+    for (const l of layerManager.layers) attachLayerCache(snap, l);
+  }
+
+  function trimSnapshotCaches() {
+    for (const stack of [history.undo, history.redo]) {
+      for (let i = 0; i < stack.length - SNAP_CACHE_KEEP; i++) {
+        for (const it of stack[i].layers) it.cache = null;
+      }
+    }
   }
 
   function restoreSnapshot(snap) {
@@ -168,8 +205,21 @@
       }
       if (!strokesSame) l.strokes = cloneStrokesShallow(item.strokes);
       // Cache layer yang tidak berubah dipertahankan -> undo tidak merender ulang semua layer
-      if (!baseSame || !strokesSame || alphaChanged) layerManager.invalidateLayer(l);
-      else if (animChanged) l.animFrameCache.clear();
+      if (!baseSame || !strokesSame || alphaChanged) {
+        if (item.cache) {
+          // Ada salinan hasil render dari snapshot: tempel langsung (instan)
+          const cctx = l.cacheCanvas.getContext('2d');
+          cctx.clearRect(0, 0, l.cacheCanvas.width, l.cacheCanvas.height);
+          cctx.drawImage(item.cache, 0, 0);
+          l.cacheDirty = false;
+          l.cachedStrokeCount = l.strokes.length;
+          l.cacheRev++;
+          l.animFrameCache.clear();
+          l._snapCache = { canvas: item.cache, rev: l.cacheRev };
+        } else {
+          layerManager.invalidateLayer(l);
+        }
+      } else if (animChanged) l.animFrameCache.clear();
       return l;
     });
     layerManager.activeIndex = Math.max(0, Math.min(snap.activeIndex, layerManager.layers.length - 1));
@@ -177,29 +227,45 @@
     needsRender = true;
   }
 
-  function pushUndo() {
-    history.undo.push(captureSnapshot());
+  // deferCache=true dipakai goresan kuas: salinan cache diambil saat goresan selesai (sebelum cache berubah)
+  function pushUndo(deferCache) {
+    const snap = captureSnapshot();
+    const al = layerManager.activeLayer;
+    if (al) {
+      if (deferCache === true) snap.pendingCacheLayerId = al.id;
+      else attachLayerCache(snap, al);
+    }
+    history.undo.push(snap);
     if (history.undo.length > history.max) history.undo.shift();
     history.redo = [];
+    trimSnapshotCaches();
     updateHistoryButtons();
   }
 
   function undo() {
     if (!history.undo.length) return;
-    history.redo.push(captureSnapshot());
+    const cur = captureSnapshot();
+    attachAllCaches(cur); // supaya redo juga instan
+    history.redo.push(cur);
     const snap = history.undo.pop();
     restoreSnapshot(snap);
+    trimSnapshotCaches();
     updateHistoryButtons();
     toast('Undo');
+    lastHistoryOpEnd = performance.now();
   }
 
   function redo() {
     if (!history.redo.length) return;
-    history.undo.push(captureSnapshot());
+    const cur = captureSnapshot();
+    attachAllCaches(cur);
+    history.undo.push(cur);
     const snap = history.redo.pop();
     restoreSnapshot(snap);
+    trimSnapshotCaches();
     updateHistoryButtons();
     toast('Redo');
+    lastHistoryOpEnd = performance.now();
   }
 
   function updateHistoryButtons() {
@@ -498,7 +564,7 @@
   }
 
   function beginStroke(pt, e) {
-    pushUndo();
+    pushUndo(true);
     const isEraser = state.tool === 'eraser';
     const bSet = getActiveBrushSettings();
     const pressure = (e.pointerType === 'pen' && e.pressure > 0) ? e.pressure : 0.65;
@@ -581,6 +647,14 @@
   function endStroke() {
     if (!pointer.liveStrokes) return;
     const layer = layerManager.activeLayer;
+
+    // Ambil salinan cache layer SEBELUM goresan ini masuk ke cache (untuk undo instan)
+    const lastSnap = history.undo[history.undo.length - 1];
+    if (lastSnap && lastSnap.pendingCacheLayerId) {
+      const pl = layerManager.layers.find(x => x.id === lastSnap.pendingCacheLayerId);
+      lastSnap.pendingCacheLayerId = null;
+      if (pl) attachLayerCache(lastSnap, pl);
+    }
 
     let appendedOnly = false;
 
@@ -737,6 +811,12 @@
   const activeTouches = new Map();
   let pinchState = null;
   let touchTapCandidate = null;
+  let firstTouchAt = 0;       // kapan jari pertama menyentuh
+  let lastPenAt = -1e9;       // aktivitas stylus terakhir (penolakan telapak tangan)
+  let lastGestureAt = -1e9;   // gestur undo/redo terakhir (cooldown)
+  const TAP_MOVE_LIMIT = 10;  // px maksimum pergeseran tiap jari
+  const TAP_LAND_WINDOW = 150; // jari-jari harus mendarat hampir bersamaan (ms)
+  const TAP_MAX_DURATION = 300;
 
   function getPinchMetrics() {
     const pts = Array.from(activeTouches.values());
@@ -748,6 +828,17 @@
       midX: (pts[0].x + pts[1].x) / 2,
       midY: (pts[0].y + pts[1].y) / 2
     };
+  }
+
+  // Ketukan 2/3 jari dianggap disengaja hanya bila jari mendarat hampir bersamaan, jari pertama belum
+  // sempat menggambar/bergeser, tidak ada stylus aktif (telapak tangan), dan bukan tepat setelah gestur lain.
+  function tapLandingLooksIntentional() {
+    const now = performance.now();
+    if (now - firstTouchAt > TAP_LAND_WINDOW) return false;
+    if (now - lastPenAt < 2000) return false;
+    if (now - lastGestureAt < 500) return false;
+    for (const t of activeTouches.values()) if (t.maxMove >= TAP_MOVE_LIMIT) return false;
+    return true;
   }
 
   function cancelInProgressTool() {
@@ -776,8 +867,10 @@
     }
     closePopovers();
 
+    if (e.pointerType === 'pen') lastPenAt = performance.now();
     if (e.pointerType === 'touch') {
-      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, maxMove: 0 });
+      if (activeTouches.size === 1) firstTouchAt = performance.now();
       if (activeTouches.size === 2) {
         cancelInProgressTool();
         const m = getPinchMetrics();
@@ -793,12 +886,12 @@
           panCy: state.panY + (layerManager.height * state.zoom) / 2,
           moved: false
         };
-        touchTapCandidate = { count: 2, startTime: performance.now(), moved: false };
+        touchTapCandidate = { count: 2, startTime: firstTouchAt, moved: false, invalid: !tapLandingLooksIntentional() };
         return;
       }
       if (activeTouches.size === 3) {
         cancelInProgressTool();
-        touchTapCandidate = { count: 3, startTime: performance.now(), moved: false };
+        touchTapCandidate = { count: 3, startTime: firstTouchAt, moved: false, invalid: !tapLandingLooksIntentional() };
         return;
       }
       if (activeTouches.size > 3) return;
@@ -890,8 +983,13 @@
   });
 
   viewportEl.addEventListener('pointermove', e => {
+    if (e.pointerType === 'pen') lastPenAt = performance.now();
     if (e.pointerType === 'touch' && activeTouches.has(e.pointerId)) {
-      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const tch = activeTouches.get(e.pointerId);
+      tch.x = e.clientX;
+      tch.y = e.clientY;
+      tch.maxMove = Math.max(tch.maxMove, Math.hypot(e.clientX - tch.sx, e.clientY - tch.sy));
+      if (touchTapCandidate && tch.maxMove >= TAP_MOVE_LIMIT) touchTapCandidate.moved = true;
       if (pinchState && activeTouches.size === 2) {
         const m = getPinchMetrics();
         const rect = viewportEl.getBoundingClientRect();
@@ -981,7 +1079,10 @@
   function handlePointerEnd(e) {
     if (e.pointerType === 'touch') {
       activeTouches.delete(e.pointerId);
-      if (activeTouches.size === 0 && touchTapCandidate && !touchTapCandidate.moved && (performance.now() - touchTapCandidate.startTime) < 320) {
+      if (e.type === 'pointercancel' && touchTapCandidate) touchTapCandidate.invalid = true; // dibatalkan sistem/palm rejection
+      if (activeTouches.size === 0 && touchTapCandidate && !touchTapCandidate.invalid && !touchTapCandidate.moved &&
+          (performance.now() - touchTapCandidate.startTime) < TAP_MAX_DURATION && performance.now() - lastGestureAt > 500) {
+        lastGestureAt = performance.now();
         if (touchTapCandidate.count === 2) undo();
         else if (touchTapCandidate.count === 3) redo();
         touchTapCandidate = null;
@@ -2739,12 +2840,15 @@
     if (e.code === 'Space') { spaceHeld = true; viewportEl.style.cursor = 'grab'; e.preventDefault(); }
     if (e.key === 'Alt') { altHeld = true; }
     if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) { rotateHeld = true; viewportEl.style.cursor = 'alias'; }
+    // Event auto-repeat yang menumpuk selama undo berjalan diabaikan (mencegah "undo berkali-kali sendiri")
+    const histRepeatBlocked = e.repeat && (performance.now() - lastHistoryOpEnd < 150);
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
+      if (histRepeatBlocked) return;
       if (e.shiftKey) redo(); else undo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); if (!histRepeatBlocked) redo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key === '0') { e.preventDefault(); fitCanvasToViewport(); return; }
 
     const k = e.key.toLowerCase();

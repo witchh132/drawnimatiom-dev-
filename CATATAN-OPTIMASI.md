@@ -21,3 +21,8 @@ Tidak ada fitur yang dihapus. Yang berubah: layers.js, brushes.js, app.js, style
 - Mesin layer + 36 kombinasi animasi: identik.
 - Waktu per goresan (commit + composite, 1200x1200): lama 51 ms -> 475 ms setelah 100 goresan; baru 6 ms -> 4,5 ms.
 - Memori animasi: lama naik ~41 MB/frame; baru datar.
+
+## Perbaikan lanjutan: undo lag & undo sendiri
+- Undo/redo instan: snapshot menyimpan salinan hasil render layer (10 snapshot terbaru di desktop, 5 di layar sentuh), jadi undo cukup menempel gambar, tanpa menggambar ulang semua goresan. Uji 60 goresan translucent: undo ~600 ms (59 render) -> ~34 ms (0 render).
+- Penyebab "undo sendiri" di layar sentuh: ketukan 2 jari = undo, 3 jari = redo terpicu oleh sentuhan tidak sengaja (jempol/telapak, jari kedua mendarat telat, stylus aktif, pointercancel dari sistem). Kini gestur hanya sah bila jari mendarat hampir bersamaan (<150 ms), tidak bergeser (>10 px), selesai <300 ms, tidak ada aktivitas stylus 2 detik terakhir, bukan dibatalkan sistem, dengan jeda 0,5 detik antar gestur.
+- Penyebab di desktop: event auto-repeat Ctrl+Z yang menumpuk saat undo lambat. Event repeat yang datang <150 ms setelah undo selesai diabaikan; menahan tombol tetap bisa undo beruntun.
