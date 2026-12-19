@@ -13,6 +13,16 @@
     return c;
   }
 
+  // Perangkat sentuh / RAM kecil mendapat anggaran memori cache animasi yang lebih hemat.
+  const IS_LOW_MEM = (() => {
+    try {
+      const coarse = !!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
+      const dm = global.navigator && global.navigator.deviceMemory;
+      return coarse || (!!dm && dm <= 4);
+    } catch (e) { return false; }
+  })();
+  const ANIM_CACHE_BUDGET = (IS_LOW_MEM ? 96 : 288) * 1024 * 1024;
+
   class LayerManager {
     constructor(width, height) {
       this.width = width;
@@ -36,7 +46,7 @@
     }
 
     createLayer(name) {
-      return {
+      const layer = {
         id: nextId(),
         name: name || `Layer ${this.layers.length + 1}`,
         visible: true,
@@ -49,9 +59,23 @@
         cacheCanvas: createCanvas(this.width, this.height),
         cacheDirty: true,
         strokes: [],
-        animFrameCache: new Map(), // frameKey -> canvas
-        animCacheSig: ''
+        animFrameCache: new Map(), // frameKey -> canvas (LRU)
+        animCacheSig: '',
+        // --- penanda performa (tidak mengubah perilaku) ---
+        baseVer: 0,            // naik setiap kali baseCanvas berpotensi diubah (getContext dipanggil)
+        cachedStrokeCount: 0,  // jumlah goresan yang sudah tergambar di cacheCanvas
+        cacheRev: 0,           // naik setiap isi cacheCanvas berubah (untuk cache thumbnail)
+        _thumbs: null
       };
+      // Semua modifikasi piksel baseCanvas wajib lewat getContext('2d'); dengan membungkusnya,
+      // snapshot undo cukup menyalin kanvas ketika benar-benar berubah (copy-on-write).
+      const base = layer.baseCanvas;
+      const nativeGetContext = base.getContext;
+      base.getContext = function () {
+        layer.baseVer++;
+        return nativeGetContext.apply(this, arguments);
+      };
+      return layer;
     }
 
     get activeLayer() {
@@ -155,24 +179,61 @@
       return true;
     }
 
-    ensureStaticCache(layer) {
-      if (!layer.cacheDirty) return layer.cacheCanvas;
-      const ctx = layer.cacheCanvas.getContext('2d');
-      ctx.clearRect(0, 0, this.width, this.height);
-      ctx.drawImage(layer.baseCanvas, 0, 0);
-
-      for (const s of layer.strokes) {
-        if (layer.alphaLock && !s.isEraser) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'source-atop';
-          STUDIO.Brushes.renderStroke(ctx, s, null);
-          ctx.restore();
-        } else {
-          STUDIO.Brushes.renderStroke(ctx, s, null);
-        }
+    _paintStrokeToCache(ctx, layer, s) {
+      if (layer.alphaLock && !s.isEraser) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-atop';
+        STUDIO.Brushes.renderStroke(ctx, s, null);
+        ctx.restore();
+      } else {
+        STUDIO.Brushes.renderStroke(ctx, s, null);
       }
-      layer.cacheDirty = false;
+    }
+
+    ensureStaticCache(layer) {
+      const strokes = layer.strokes;
+      if (layer.cacheDirty) {
+        // Rebuild penuh: base + seluruh goresan
+        const ctx = layer.cacheCanvas.getContext('2d');
+        ctx.clearRect(0, 0, this.width, this.height);
+        ctx.drawImage(layer.baseCanvas, 0, 0);
+        for (let i = 0; i < strokes.length; i++) this._paintStrokeToCache(ctx, layer, strokes[i]);
+        layer.cachedStrokeCount = strokes.length;
+        layer.cacheDirty = false;
+        layer.cacheRev++;
+        return layer.cacheCanvas;
+      }
+      // Cache masih valid, tapi mungkin ada goresan baru yang cuma ditambahkan di akhir:
+      // gambar hanya goresan baru (hasil piksel identik dengan rebuild penuh).
+      if (layer.cachedStrokeCount < strokes.length) {
+        const ctx = layer.cacheCanvas.getContext('2d');
+        for (let i = layer.cachedStrokeCount; i < strokes.length; i++) this._paintStrokeToCache(ctx, layer, strokes[i]);
+        layer.cachedStrokeCount = strokes.length;
+        layer.cacheRev++;
+      }
       return layer.cacheCanvas;
+    }
+
+    // Dipanggil setelah goresan DITAMBAHKAN di akhir layer.strokes (tanpa mengubah base/goresan lama).
+    // Cache statis tidak perlu dibuang; hanya frame animasi yang harus dibuat ulang.
+    markStrokesAppended(layer) {
+      if (!layer) return;
+      layer.animFrameCache.clear();
+    }
+
+    // Thumbnail kecil yang di-cache per ukuran; hanya digambar ulang bila isi layer berubah.
+    getThumbCanvas(layer, size) {
+      this.ensureStaticCache(layer);
+      if (!layer._thumbs) layer._thumbs = {};
+      let t = layer._thumbs[size];
+      if (!t) t = layer._thumbs[size] = { canvas: createCanvas(size, size), rev: -1 };
+      if (t.rev !== layer.cacheRev) {
+        const c = t.canvas.getContext('2d');
+        c.clearRect(0, 0, size, size);
+        c.drawImage(layer.cacheCanvas, 0, 0, size, size);
+        t.rev = layer.cacheRev;
+      }
+      return t.canvas;
     }
 
     // Get rendered canvas for a layer at current animation frame/time
@@ -191,15 +252,38 @@
       }
 
       const canCacheDiscrete = Animator.isSteppedStyle(animState.style);
-      const frameKey = canCacheDiscrete ? animState.frameIndex : -1;
+      // Gaya "stepped" hanya bergantung pada frameIndex % loopFrames (lihat Animator),
+      // jadi kunci cache memakai sisa bagi agar frame benar-benar dipakai ulang.
+      const loops = Math.max(2, animState.loopFrames || 4);
+      const frameKey = canCacheDiscrete ? (animState.frameIndex % loops) : -1;
 
-      if (canCacheDiscrete && layer.animFrameCache.has(frameKey)) {
-        return layer.animFrameCache.get(frameKey);
+      if (canCacheDiscrete) {
+        const hit = layer.animFrameCache.get(frameKey);
+        if (hit) {
+          layer.animFrameCache.delete(frameKey); // segarkan urutan LRU
+          layer.animFrameCache.set(frameKey, hit);
+          return hit;
+        }
       }
 
-      const outCanvas = canCacheDiscrete
-        ? createCanvas(this.width, this.height)
-        : this._compBuf;
+      let outCanvas;
+      if (canCacheDiscrete) {
+        const frameBytes = this.width * this.height * 4;
+        let animLayers = 0;
+        for (const l of this.layers) if (Animator.shouldAnimateLayer(l, animState)) animLayers++;
+        const cap = Math.max(1, Math.min(loops, Math.floor(ANIM_CACHE_BUDGET / frameBytes / Math.max(1, animLayers))));
+        // Buang frame paling lama bila melebihi kapasitas; kanvas pertama yang dibuang dipakai ulang
+        let reuse = null;
+        while (layer.animFrameCache.size >= cap) {
+          const oldestKey = layer.animFrameCache.keys().next().value;
+          const oldCanvas = layer.animFrameCache.get(oldestKey);
+          layer.animFrameCache.delete(oldestKey);
+          if (!reuse) reuse = oldCanvas;
+        }
+        outCanvas = reuse || createCanvas(this.width, this.height);
+      } else {
+        outCanvas = this._compBuf;
+      }
       const ctx = outCanvas.getContext('2d');
       ctx.clearRect(0, 0, this.width, this.height);
 
@@ -231,7 +315,7 @@
         }
       }
 
-      if (canCacheDiscrete && layer.animFrameCache.size < 16) {
+      if (canCacheDiscrete) {
         layer.animFrameCache.set(frameKey, outCanvas);
       }
       return outCanvas;

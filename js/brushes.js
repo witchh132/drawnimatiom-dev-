@@ -755,14 +755,62 @@
   loadCustomBrushes();
 
   // Reusable scratch buffer so translucent strokes don't blotch at point joints
+  // Ukuran scratch hanya membesar (tidak pernah dikecilkan) supaya tidak terjadi alokasi ulang
+  // berulang saat bergantian menggambar di kanvas besar dan thumbnail kecil.
   let _scratch = null;
   function getScratch(w, h) {
     if (!_scratch) _scratch = document.createElement('canvas');
-    if (_scratch.width !== w || _scratch.height !== h) {
-      _scratch.width = w;
-      _scratch.height = h;
+    if (_scratch.width < w || _scratch.height < h) {
+      _scratch.width = Math.max(_scratch.width, w);
+      _scratch.height = Math.max(_scratch.height, h);
     }
     return _scratch;
+  }
+
+  // Batas atas jangkauan visual sebuah goresan (dalam piksel kanvas). Dipakai agar buffer
+  // untuk goresan translucent hanya memproses area goresan, bukan seluruh kanvas.
+  // Sengaja dibuat konservatif (lebih besar dari jangkauan nyata semua engine kuas).
+  function computeStrokeRegion(stroke, brush, workPts, thicknessScale, jitterAmt, W, H) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    let rMax = 0;
+    const base = (stroke.size || brush.defaultSize) * 0.5;
+    const pFactor = brush.pressureSize || 0;
+    for (let i = 0; i < workPts.length; i++) {
+      const pt = workPts[i];
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+      const pressure = pt.p !== undefined ? pt.p : 0.65;
+      const pMult = 1 - pFactor + pFactor * (0.25 + pressure * 1.15);
+      const r = Math.max(0.35, base * pMult * thicknessScale); // tanpa taper = batas atas
+      if (r > rMax) rMax = r;
+    }
+    if (!(minX <= maxX) || !isFinite(minX + minY + maxX + maxY + rMax)) return null;
+
+    const rr = rMax * 1.25; // wobbly/sticky dapat membesarkan radius
+    let ext;
+    if (brush.engine === 'custom') {
+      let tipExt = 1.5;
+      if (brush.tipShape === 'image' && brush.stampDataUrl) {
+        const entry = _stampImageCache.get(brush.stampDataUrl);
+        const cv = entry && entry.ready && entry.canvas;
+        const aspect = cv ? cv.height / Math.max(1, cv.width) : 1;
+        tipExt = Math.max(1.5, Math.hypot(1, aspect));
+      }
+      const sizeJ = brush.sizeJitter || 0;
+      const scatter = brush.scatterCount > 1 ? 1 : 0;
+      ext = rr * ((1 + sizeJ * 0.5) * 1.75 * tipExt + 1.3 * jitterAmt + 1.3 + scatter) + 24;
+    } else {
+      ext = rr * (5 + 1.3 * jitterAmt) + 24;
+    }
+
+    const x0 = Math.max(0, Math.floor(minX - ext));
+    const y0 = Math.max(0, Math.floor(minY - ext));
+    const x1 = Math.min(W, Math.ceil(maxX + ext));
+    const y1 = Math.min(H, Math.ceil(maxY + ext));
+    if (x1 <= x0 || y1 <= y0) return { x: 0, y: 0, w: 0, h: 0 };
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
   // Compute tapered radius along normalized stroke index t in [0..1]
@@ -1255,22 +1303,6 @@
     // Determine whether we need offscreen buffer (for eraser or clean opacity without overlap artifacts)
     const needsBuffer = !isEraser && strokeOpacity < 0.99 && brush.engine !== 'marker' && brush.engine !== 'watercolor' && brush.engine !== 'airbrush';
 
-    let ctx = targetCtx;
-    let scratch = null;
-    if (needsBuffer) {
-      scratch = getScratch(targetCtx.canvas.width, targetCtx.canvas.height);
-      ctx = scratch.getContext('2d');
-      ctx.clearRect(0, 0, scratch.width, scratch.height);
-    }
-
-    ctx.save();
-    if (isEraser) {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.globalAlpha = stroke.opacity ?? 1;
-    } else if (!needsBuffer) {
-      ctx.globalAlpha = strokeOpacity;
-    }
-
     const color = isEraser ? '#000000' : (stroke.color || '#111111');
     const rgb = hexToRgb(color);
     const rand = mulberry32((stroke.seed || 12345) + (animOpts?.seedOffset || 0));
@@ -1282,6 +1314,37 @@
     const workPts = perturb
       ? pts.map((pt, i) => perturb(pt, i, stroke))
       : pts;
+
+    let ctx = targetCtx;
+    let scratch = null;
+    let region = null;
+    // Bila kanvas tujuan memakai bayangan (mis. animasi neon), glow dapat meluas keluar area goresan:
+    // pakai jalur penuh seperti semula (scratch dibersihkan penuh & di-blit penuh).
+    const shadowed = needsBuffer && (targetCtx.shadowBlur > 0 || targetCtx.shadowOffsetX !== 0 || targetCtx.shadowOffsetY !== 0);
+    if (needsBuffer) {
+      const W = targetCtx.canvas.width;
+      const H = targetCtx.canvas.height;
+      region = computeStrokeRegion(stroke, brush, workPts, thicknessScale, jitterAmt, W, H);
+      if (!region) region = { x: 0, y: 0, w: W, h: H };
+      if (region.w <= 0 || region.h <= 0) return; // goresan sepenuhnya di luar kanvas
+      scratch = getScratch(W, H);
+      ctx = scratch.getContext('2d');
+      // Hanya area goresan yang dibersihkan & boleh digambar (clip) -> hasil identik, jauh lebih murah
+      ctx.save();
+      if (shadowed) ctx.clearRect(0, 0, W, H);
+      else ctx.clearRect(region.x, region.y, region.w, region.h);
+      ctx.beginPath();
+      ctx.rect(region.x, region.y, region.w, region.h);
+      ctx.clip();
+    }
+
+    ctx.save();
+    if (isEraser) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.globalAlpha = stroke.opacity ?? 1;
+    } else if (!needsBuffer) {
+      ctx.globalAlpha = strokeOpacity;
+    }
 
     if (!isEraser && brush.engine === 'custom') {
       renderCustomStroke(ctx, brush, stroke, workPts, color, rand, thicknessScale, spacingFrac, jitterAmt, hardness);
@@ -1334,15 +1397,36 @@
     ctx.restore();
 
     if (needsBuffer && scratch) {
+      ctx.restore(); // lepas clip area goresan
       targetCtx.save();
       targetCtx.globalAlpha = strokeOpacity;
+      // Clip (bukan blit sub-rect) agar hasil piksel persis sama dengan blit penuh.
+      // Bila kanvas tujuan memakai bayangan (mis. animasi neon), glow boleh meluas keluar area -> jangan di-clip.
+      if (!shadowed) {
+        targetCtx.beginPath();
+        targetCtx.rect(region.x, region.y, region.w, region.h);
+        targetCtx.clip();
+      }
       targetCtx.drawImage(scratch, 0, 0);
       targetCtx.restore();
     }
   }
 
   // Generate thumbnail preview for brush list item
+  // Cache preview per objek kuas + ukuran kanvas (objek kuas custom diganti baru setiap diedit)
+  const _previewCache = new WeakMap();
+  function drawCachedPreview(canvas, brush) {
+    const m = _previewCache.get(brush);
+    const cached = m && m.get(canvas.width + 'x' + canvas.height);
+    if (!cached) return false;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(cached, 0, 0);
+    return true;
+  }
+
   function renderPreview(canvas, brush) {
+    if (drawCachedPreview(canvas, brush)) return;
     if (brush.tipShape === 'image' && brush.stampDataUrl) {
       const entry = warmStampCache(brush.stampDataUrl, () => renderPreview(canvas, brush));
       if (entry && !entry.ready) return;
@@ -1374,6 +1458,14 @@
       seed: 77,
       points: pts
     });
+
+    let m = _previewCache.get(brush);
+    if (!m) { m = new Map(); _previewCache.set(brush, m); }
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    copy.getContext('2d').drawImage(canvas, 0, 0);
+    m.set(canvas.width + 'x' + canvas.height, copy);
   }
 
   // --- BRUSH IMPORTERS (.json, .png/.jpg/.webp/.svg, GIMP .gbr, Photoshop .abr) ---
@@ -1730,6 +1822,7 @@
     warmStampCache,
     renderStroke,
     renderPreview,
+    drawCachedPreview,
     hexToRgb
   };
 })(window);

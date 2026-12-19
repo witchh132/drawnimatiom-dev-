@@ -74,6 +74,9 @@
 
   let needsRender = true;
   let lastAnimTick = performance.now();
+  let lastOverlayTick = 0;
+  let lastContinuousAnimRender = 0;
+  const IS_COARSE_POINTER = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   let strokeSeqCounter = 1;
 
   // --- TOAST ---
@@ -87,14 +90,37 @@
   }
 
   // --- HISTORY SNAPSHOTS ---
+  // Snapshot hemat memori (copy-on-write): kanvas base sebuah layer hanya disalin bila isinya
+  // berubah sejak snapshot sebelumnya (dilacak lewat layer.baseVer). Daftar goresan disalin
+  // dangkal (objek goresan baru, array `points` dipakai bersama karena tidak pernah diubah).
+  function cloneStrokesShallow(strokes) {
+    const out = new Array(strokes.length);
+    for (let i = 0; i < strokes.length; i++) out[i] = Object.assign({}, strokes[i]);
+    return out;
+  }
+
+  function sameStrokes(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i], y = b[i];
+      if (x.points !== y.points || x.id !== y.id || x.animTagged !== y.animTagged) return false;
+    }
+    return true;
+  }
+
   function captureSnapshot() {
     return {
       activeIndex: layerManager.activeIndex,
       layers: layerManager.layers.map(l => {
-        const cloneBase = document.createElement('canvas');
-        cloneBase.width = layerManager.width;
-        cloneBase.height = layerManager.height;
-        cloneBase.getContext('2d').drawImage(l.baseCanvas, 0, 0);
+        let base = l._snapBase;
+        if (!base || l._snapBaseVer !== l.baseVer) {
+          base = document.createElement('canvas');
+          base.width = layerManager.width;
+          base.height = layerManager.height;
+          base.getContext('2d').drawImage(l.baseCanvas, 0, 0);
+          l._snapBase = base;
+          l._snapBaseVer = l.baseVer;
+        }
         return {
           id: l.id,
           name: l.name,
@@ -104,26 +130,46 @@
           clipped: l.clipped,
           alphaLock: l.alphaLock,
           animMode: l.animMode,
-          baseCanvas: cloneBase,
-          strokes: JSON.parse(JSON.stringify(l.strokes))
+          baseCanvas: base,
+          strokes: cloneStrokesShallow(l.strokes)
         };
       })
     };
   }
 
   function restoreSnapshot(snap) {
+    const live = new Map(layerManager.layers.map(l => [l.id, l]));
     layerManager.layers = snap.layers.map(item => {
-      const l = layerManager.createLayer(item.name);
-      l.id = item.id;
+      let l = live.get(item.id);
+      let baseSame = false, strokesSame = false;
+      if (l) {
+        live.delete(item.id);
+        baseSame = l._snapBase === item.baseCanvas && l._snapBaseVer === l.baseVer;
+        strokesSame = sameStrokes(l.strokes, item.strokes);
+      } else {
+        l = layerManager.createLayer(item.name);
+        l.id = item.id;
+      }
+      const alphaChanged = l.alphaLock !== item.alphaLock;
+      const animChanged = l.animMode !== item.animMode;
+      l.name = item.name;
       l.visible = item.visible;
       l.opacity = item.opacity;
       l.blendMode = item.blendMode;
       l.clipped = item.clipped;
       l.alphaLock = item.alphaLock;
       l.animMode = item.animMode;
-      l.baseCanvas.getContext('2d').drawImage(item.baseCanvas, 0, 0);
-      l.strokes = JSON.parse(JSON.stringify(item.strokes));
-      layerManager.invalidateLayer(l);
+      if (!baseSame) {
+        const bCtx = l.baseCanvas.getContext('2d');
+        bCtx.clearRect(0, 0, l.baseCanvas.width, l.baseCanvas.height);
+        bCtx.drawImage(item.baseCanvas, 0, 0);
+        l._snapBase = item.baseCanvas;
+        l._snapBaseVer = l.baseVer;
+      }
+      if (!strokesSame) l.strokes = cloneStrokesShallow(item.strokes);
+      // Cache layer yang tidak berubah dipertahankan -> undo tidak merender ulang semua layer
+      if (!baseSame || !strokesSame || alphaChanged) layerManager.invalidateLayer(l);
+      else if (animChanged) l.animFrameCache.clear();
       return l;
     });
     layerManager.activeIndex = Math.max(0, Math.min(snap.activeIndex, layerManager.layers.length - 1));
@@ -232,8 +278,22 @@
     document.getElementById('lbl-zoom').textContent = Math.round(state.zoom * 100) + '%';
   }
 
+  // Rect viewport dibaca ulang paling sering tiap ~100 ms (atau saat ukuran berubah), bukan tiap pointermove
+  let _vpRect = null;
+  let _vpRectAt = 0;
+  function getViewportRect() {
+    const t = performance.now();
+    if (!_vpRect || t - _vpRectAt > 100) {
+      _vpRect = viewportEl.getBoundingClientRect();
+      _vpRectAt = t;
+    }
+    return _vpRect;
+  }
+  function invalidateViewportRect() { _vpRect = null; }
+  if (window.ResizeObserver) new ResizeObserver(invalidateViewportRect).observe(viewportEl);
+
   function screenToCanvas(clientX, clientY) {
-    const rect = viewportEl.getBoundingClientRect();
+    const rect = getViewportRect();
     const vx = clientX - rect.left;
     const vy = clientY - rect.top;
     const w = layerManager.width;
@@ -522,21 +582,39 @@
     if (!pointer.liveStrokes) return;
     const layer = layerManager.activeLayer;
 
+    let appendedOnly = false;
+
     // If selection mask exists, bake masked stroke into baseCanvas so selection clips cleanly
     if (state.selectionMask) {
-      const tmp = document.createElement('canvas');
-      tmp.width = layerManager.width;
-      tmp.height = layerManager.height;
-      const tCtx = tmp.getContext('2d');
+      const W = layerManager.width, H = layerManager.height;
+      const tmp = getSelectionScratch(W, H);
+      const tCtx = tmp.getContext('2d', { willReadFrequently: true });
+      tCtx.clearRect(0, 0, W, H);
       for (const s of pointer.liveStrokes) {
         Brushes.renderStroke(tCtx, s, null);
       }
-      const img = tCtx.getImageData(0, 0, tmp.width, tmp.height);
-      const d = img.data;
-      for (let i = 0; i < state.selectionMask.length; i++) {
-        if (!state.selectionMask[i]) d[i * 4 + 3] = 0;
+      // Mask bernilai 0 di luar selectionBounds, jadi cukup proses persegi pembatasnya
+      const sb = state.selectionBounds;
+      const bx = sb ? Math.max(0, Math.floor(sb.minX)) : 0;
+      const by = sb ? Math.max(0, Math.floor(sb.minY)) : 0;
+      const bw = (sb ? Math.min(W, Math.ceil(sb.maxX)) : W) - bx;
+      const bh = (sb ? Math.min(H, Math.ceil(sb.maxY)) : H) - by;
+      if (bw > 0 && bh > 0) {
+        const img = tCtx.getImageData(bx, by, bw, bh);
+        const d = img.data;
+        const mask = state.selectionMask;
+        for (let y = 0; y < bh; y++) {
+          const mRow = (by + y) * W + bx;
+          const dRow = y * bw;
+          for (let x = 0; x < bw; x++) {
+            if (!mask[mRow + x]) d[(dRow + x) * 4 + 3] = 0;
+          }
+        }
+        tCtx.clearRect(0, 0, W, H);
+        tCtx.putImageData(img, bx, by);
+      } else {
+        tCtx.clearRect(0, 0, W, H);
       }
-      tCtx.putImageData(img, 0, 0);
 
       const bCtx = layer.baseCanvas.getContext('2d');
       bCtx.save();
@@ -559,13 +637,26 @@
       for (const s of pointer.liveStrokes) {
         layer.strokes.push(s);
       }
+      appendedOnly = true;
     }
 
     pointer.liveStrokes = null;
     pointer.baseStroke = null;
-    layerManager.invalidateLayer(layer);
+    // Goresan hanya ditambahkan di akhir -> cache layer cukup ditambah, tidak dibangun ulang
+    if (appendedOnly) layerManager.markStrokesAppended(layer);
+    else layerManager.invalidateLayer(layer);
     refreshLayerThumb(layerManager.activeIndex);
     needsRender = true;
+  }
+
+  let _selScratch = null;
+  function getSelectionScratch(w, h) {
+    if (!_selScratch || _selScratch.width !== w || _selScratch.height !== h) {
+      _selScratch = document.createElement('canvas');
+      _selScratch.width = w;
+      _selScratch.height = h;
+    }
+    return _selScratch;
   }
 
   // Smudge Helper
@@ -942,7 +1033,9 @@
       if (Math.hypot(sp.x1 - sp.x0, sp.y1 - sp.y0) > 3) {
         pushUndo();
         const layer = layerManager.activeLayer;
+        let shapeAppendOnly = false;
         if (state.shapeFillMode === 'stroke') {
+          shapeAppendOnly = true;
           const pts = Tools.buildShapePoints(state.shapeType, sp.x0, sp.y0, sp.x1, sp.y1);
           const bSet = getActiveBrushSettings();
           layer.strokes.push({
@@ -970,7 +1063,8 @@
           drawFilledShape(bCtx, state.shapeType, sp.x0, sp.y0, sp.x1, sp.y1);
           bCtx.restore();
         }
-        layerManager.invalidateLayer(layer);
+        if (shapeAppendOnly) layerManager.markStrokesAppended(layer);
+        else layerManager.invalidateLayer(layer);
         refreshLayerThumb(layerManager.activeIndex);
         needsRender = true;
       }
@@ -1020,12 +1114,20 @@
       brushCursorEl.classList.add('hidden');
       return;
     }
-    const sz = (state.tool === 'eraser' ? state.eraserSize : state.size) * state.zoom;
-    brushCursorEl.classList.remove('hidden');
-    brushCursorEl.style.left = cx + 'px';
-    brushCursorEl.style.top = cy + 'px';
-    brushCursorEl.style.width = Math.max(4, sz) + 'px';
-    brushCursorEl.style.height = Math.max(4, sz) + 'px';
+    const sz = Math.max(4, (state.tool === 'eraser' ? state.eraserSize : state.size) * state.zoom);
+    if (brushCursorEl.classList.contains('hidden')) brushCursorEl.classList.remove('hidden');
+    if (!brushCursorEl._posInit) {
+      brushCursorEl._posInit = true;
+      brushCursorEl.style.left = '0px';
+      brushCursorEl.style.top = '0px';
+    }
+    // Posisi lewat transform (tanpa memicu layout); ukuran hanya diubah bila berbeda
+    brushCursorEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
+    if (brushCursorEl._lastSz !== sz) {
+      brushCursorEl._lastSz = sz;
+      brushCursorEl.style.width = sz + 'px';
+      brushCursorEl.style.height = sz + 'px';
+    }
   }
 
   // --- SELECTION HELPERS ---
@@ -1129,7 +1231,7 @@
     baseSnap.width = layerManager.width;
     baseSnap.height = layerManager.height;
     baseSnap.getContext('2d').drawImage(layer.baseCanvas, 0, 0);
-    const strokesSnap = JSON.parse(JSON.stringify(layer.strokes));
+    const strokesSnap = cloneStrokesShallow(layer.strokes);
 
     // Temporarily clear layer while showing live transform overlay
     pushUndo();
@@ -1307,8 +1409,36 @@
     });
   }
 
+  // Preview kuas: pakai cache bila ada, selain itu digambar saat elemen benar-benar terlihat
+  function createPreviewQueue() {
+    let io = null;
+    return {
+      reset() { if (io) { io.disconnect(); io = null; } },
+      add(cvs, brush) {
+        if (Brushes.drawCachedPreview(cvs, brush)) return;
+        if (!('IntersectionObserver' in window)) { Brushes.renderPreview(cvs, brush); return; }
+        if (!io) {
+          io = new IntersectionObserver(entries => {
+            for (const en of entries) {
+              if (!en.isIntersecting) continue;
+              io.unobserve(en.target);
+              const b = en.target._brush;
+              en.target._brush = null;
+              if (b) Brushes.renderPreview(en.target, b);
+            }
+          }, { rootMargin: '160px' });
+        }
+        cvs._brush = brush;
+        io.observe(cvs);
+      }
+    };
+  }
+  const brushPreviewQueue = createPreviewQueue();
+  const quickBrushPreviewQueue = createPreviewQueue();
+
   function renderBrushList() {
     const list = document.getElementById('brush-list');
+    brushPreviewQueue.reset();
     list.innerHTML = '';
     const q = state.brushSearch.trim().toLowerCase();
     const filtered = Brushes.getAll().filter(b => {
@@ -1326,7 +1456,7 @@
       const cvs = document.createElement('canvas');
       cvs.className = 'brush-preview-canvas';
       cvs.width = 72; cvs.height = 24;
-      Brushes.renderPreview(cvs, b);
+      brushPreviewQueue.add(cvs, b);
 
       const info = document.createElement('div');
       info.className = 'brush-info';
@@ -1414,6 +1544,7 @@
   function renderQuickBrushGrid() {
     const grid = document.getElementById('qpop-brush-grid');
     if (!grid) return;
+    quickBrushPreviewQueue.reset();
     grid.innerHTML = '';
     const filtered = Brushes.getAll().filter(b => qpopBrushCat === 'all' || b.cat === qpopBrushCat);
     filtered.forEach(b => {
@@ -1421,7 +1552,7 @@
       card.className = 'qpop-brush-card' + (state.brushId === b.id ? ' active' : '');
       const cvs = document.createElement('canvas');
       cvs.width = 120; cvs.height = 24;
-      Brushes.renderPreview(cvs, b);
+      quickBrushPreviewQueue.add(cvs, b);
       const lbl = document.createElement('span');
       lbl.textContent = b.name;
       card.appendChild(cvs);
@@ -1646,15 +1777,27 @@
   };
 
   // --- LAYERS UI ---
+  // Thumbnail ditunda & digabung agar tidak membebani momen angkat pena/jari
+  const pendingThumbLayers = new Set();
+  let thumbTimer = 0;
   function refreshLayerThumb(idx) {
     const layer = layerManager.layers[idx];
     if (!layer) return;
-    const thumb = document.querySelector(`.layer-row[data-idx="${idx}"] .layer-thumb`);
-    if (!thumb) return;
-    layerManager.ensureStaticCache(layer);
-    const tCtx = thumb.getContext('2d');
-    tCtx.clearRect(0, 0, thumb.width, thumb.height);
-    tCtx.drawImage(layer.cacheCanvas, 0, 0, thumb.width, thumb.height);
+    pendingThumbLayers.add(layer);
+    if (!thumbTimer) thumbTimer = setTimeout(flushLayerThumbs, 140);
+  }
+  function flushLayerThumbs() {
+    thumbTimer = 0;
+    for (const layer of pendingThumbLayers) {
+      const idx = layerManager.layers.indexOf(layer);
+      if (idx < 0) continue;
+      const thumb = document.querySelector(`.layer-row[data-idx="${idx}"] .layer-thumb`);
+      if (!thumb) continue;
+      const tCtx = thumb.getContext('2d');
+      tCtx.clearRect(0, 0, thumb.width, thumb.height);
+      tCtx.drawImage(layerManager.getThumbCanvas(layer, thumb.width), 0, 0);
+    }
+    pendingThumbLayers.clear();
   }
 
   function moveLayerIndex(fromIdx, toIdx) {
@@ -1730,8 +1873,7 @@
       const thumb = document.createElement('canvas');
       thumb.className = 'layer-thumb';
       thumb.width = 40; thumb.height = 40;
-      layerManager.ensureStaticCache(l);
-      thumb.getContext('2d').drawImage(l.cacheCanvas, 0, 0, 40, 40);
+      thumb.getContext('2d').drawImage(layerManager.getThumbCanvas(l, 40), 0, 0);
 
       const meta = document.createElement('div');
       meta.className = 'layer-meta';
@@ -1815,8 +1957,7 @@
       const thumb = document.createElement('canvas');
       thumb.className = 'layer-thumb';
       thumb.width = 32; thumb.height = 32;
-      layerManager.ensureStaticCache(l);
-      thumb.getContext('2d').drawImage(l.cacheCanvas, 0, 0, 32, 32);
+      thumb.getContext('2d').drawImage(layerManager.getThumbCanvas(l, 32), 0, 0);
 
       const meta = document.createElement('div');
       meta.className = 'layer-meta';
@@ -2628,7 +2769,12 @@
     if (e.key.toLowerCase() === 'r') { rotateHeld = false; viewportEl.style.cursor = state.tool === 'hand' ? 'grab' : 'crosshair'; }
   });
 
-  window.addEventListener('resize', fitCanvasToViewport);
+  let resizeRaf = 0;
+  window.addEventListener('resize', () => {
+    invalidateViewportRect();
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; fitCanvasToViewport(); });
+  });
 
   // --- MAIN ANIMATION & RENDER LOOP ---
   function tick(now) {
@@ -2641,14 +2787,24 @@
       const prevFrame = state.anim.frameIndex;
       state.anim.time += dt;
       state.anim.frameIndex = Math.floor(state.anim.time * (state.anim.speed || 8));
-      if (!Animator.isSteppedStyle(state.anim.style) || state.anim.frameIndex !== prevFrame) {
+      if (!Animator.isSteppedStyle(state.anim.style)) {
+        // Gaya kontinu merender ulang semua goresan tiap frame; di layar sentuh dibatasi ~30 fps
+        if (!IS_COARSE_POINTER || now - lastContinuousAnimRender >= 32) {
+          lastContinuousAnimRender = now;
+          needsRender = true;
+        }
+      } else if (state.anim.frameIndex !== prevFrame) {
         needsRender = true;
       }
     }
 
     if (state.selectionMask) {
       overlayPhase = (overlayPhase + dt * 28) % 200;
-      renderOverlay();
+      // Animasi "marching ants" cukup ~30 fps
+      if (now - lastOverlayTick >= 32) {
+        lastOverlayTick = now;
+        renderOverlay();
+      }
     }
 
     if (needsRender) {
