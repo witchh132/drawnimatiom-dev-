@@ -2666,6 +2666,7 @@
   });
 
   document.getElementById('btn-create-canvas').onclick = () => {
+    if (!confirmReplace()) return;
     const w = Math.max(128, Math.min(4096, +document.getElementById('new-w').value || 1200));
     const h = Math.max(128, Math.min(4096, +document.getElementById('new-h').value || 1200));
     const bg = document.getElementById('new-bg').value;
@@ -2683,6 +2684,7 @@
   document.getElementById('inp-load-project').onchange = e => {
     const file = e.target.files[0];
     if (!file) return;
+    if (!confirmReplace()) { e.target.value = ''; return; }
     const reader = new FileReader();
     reader.onload = async ev => {
       try {
@@ -2692,8 +2694,7 @@
         renderBrushList();
         renderQuickBrushCats();
         renderQuickBrushGrid();
-        initCanvasBuffers();
-        refreshLayerUI();
+        afterProjectLoaded();
         document.getElementById('modal-canvas').classList.add('hidden');
         toast('Proyek berhasil dibuka!');
       } catch (err) {
@@ -3712,6 +3713,62 @@
     toast(`${list.length} custom brush diekspor!`);
   };
 
+  // --- SIMPAN & SIMPAN OTOMATIS ---
+  function syncStrokeCounter() {
+    for (const l of layerManager.layers) {
+      for (const s of l.strokes) if (s.id >= strokeSeqCounter) strokeSeqCounter = s.id + 1;
+    }
+  }
+
+  // Terapkan proyek yang baru dimuat ke tampilan
+  function afterProjectLoaded() {
+    history.undo = []; history.redo = [];
+    updateHistoryButtons();
+    state.selectionMask = state.selectionBounds = state.selectionShape = null;
+    document.getElementById('selection-actions').classList.add('hidden');
+    syncStrokeCounter();
+    initCanvasBuffers();
+    renderOverlay();
+    refreshLayerUI();
+  }
+
+  const appEl = document.getElementById('app');
+  const autoSave = STUDIO.AutoSave.create({
+    button: document.getElementById('btn-save'),
+    toast,
+    getLayerManager: () => layerManager,
+    getAnim: () => state.anim,
+    isBusy: () => pointer.active,
+    // Saat transform / lukis brush, isi layer sedang sementara: jangan disimpan
+    isBlocked: () => !!state.transform || !!brushCaptureSession,
+    restore: async data => {
+      await layerManager.deserialize(data);
+      const a = Object.assign(state.anim, data.anim);
+      const set = (key, value, label) => {
+        document.getElementById('inp-anim-' + key).value = value;
+        document.getElementById('val-anim-' + key).textContent = label;
+      };
+      set('speed', a.speed, a.speed + ' fps');
+      set('thickness', Math.round(a.thickness * 100), Math.round(a.thickness * 100) + '%');
+      set('amp', a.amplitude, a.amplitude + ' px');
+      set('frames', a.loopFrames, a.loopFrames);
+      document.querySelectorAll('[data-anim-scope]').forEach(b => b.classList.toggle('active', b.dataset.animScope === a.scope));
+      const playing = a.playing;
+      setAnimEnabled(a.enabled);
+      a.playing = playing;
+      syncPlayPauseIcons();
+      renderAnimStyles();
+      afterProjectLoaded();
+    }
+  });
+
+  // Kanvas baru / buka file akan menggantikan simpanan otomatis
+  function confirmReplace() {
+    const hasContent = layerManager.layers.length > 2 ||
+      layerManager.layers.some(l => l.strokes.length || l.baseVer > 0);
+    return !hasContent || confirm('Gambar sekarang akan diganti, termasuk simpanan otomatisnya. Lanjutkan?\n\nBatalkan dulu bila ingin mencadangkannya lewat Ekspor → Simpan Proyek (.json).');
+  }
+
   // --- INIT ---
   function bootstrap() {
     if (window.innerWidth <= 960) {
@@ -3731,6 +3788,9 @@
     refreshLayerUI();
     updateHistoryButtons();
     requestAnimationFrame(tick);
+    // Kunci input sampai gambar tersimpan selesai dimuat
+    appEl.inert = true;
+    autoSave.start().finally(() => { appEl.inert = false; });
   }
 
   bootstrap();
