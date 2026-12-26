@@ -322,7 +322,7 @@
     const btn = document.getElementById('btn-rotate-view');
     if (lbl) lbl.textContent = deg + '°';
     if (val) val.textContent = deg + '°';
-    if (inp) inp.value = deg;
+    if (inp) { inp.value = deg; syncRangeStepper(inp); }
     if (btn) btn.classList.toggle('active', Math.abs(deg) > 0);
   }
 
@@ -1468,6 +1468,7 @@
     } else {
       bar.classList.add('hidden');
     }
+    enhanceRangeSteppers(bar);
   }
 
   // --- TOOL SELECTION ---
@@ -1483,6 +1484,7 @@
     const sizeVal = toolName === 'eraser' ? state.eraserSize : state.size;
     document.getElementById('inp-size').value = sizeVal;
     document.getElementById('lbl-size').textContent = Math.round(sizeVal) + ' px';
+    syncRangeStepper('inp-size');
     if (toolName === 'transform' && !state.transform) startTransformMode();
     updateContextBar();
   }
@@ -1591,6 +1593,7 @@
     if (state.tool !== 'brush') setTool('brush');
     document.getElementById('inp-size').value = state.size;
     document.getElementById('lbl-size').textContent = Math.round(state.size) + ' px';
+    syncRangeStepper('inp-size');
 
     const bSet = getActiveBrushSettings();
     document.getElementById('inp-b-spacing').value = Math.round(bSet.spacing * 100);
@@ -1599,6 +1602,9 @@
     document.getElementById('val-b-jitter').textContent = Math.round(bSet.jitter * 100) + '%';
     document.getElementById('inp-b-hard').value = Math.round(bSet.hardness * 100);
     document.getElementById('val-b-hard').textContent = Math.round(bSet.hardness * 100) + '%';
+    syncRangeStepper('inp-b-spacing');
+    syncRangeStepper('inp-b-jitter');
+    syncRangeStepper('inp-b-hard');
 
     renderBrushList();
     renderQuickBrushGrid();
@@ -1782,6 +1788,9 @@
     document.getElementById('inp-r').value = rgb.r; document.getElementById('val-r').textContent = rgb.r;
     document.getElementById('inp-g').value = rgb.g; document.getElementById('val-g').textContent = rgb.g;
     document.getElementById('inp-b').value = rgb.b; document.getElementById('val-b').textContent = rgb.b;
+    syncRangeStepper('inp-r');
+    syncRangeStepper('inp-g');
+    syncRangeStepper('inp-b');
     drawHueOnCanvas(hueCanvas, hueCtx);
     drawSVOnCanvas(svCanvas, svCtx);
     drawHueOnCanvas(qpopHueCanvas, qpopHueCtx);
@@ -2033,6 +2042,7 @@
       document.getElementById('sel-blend-mode').value = active.blendMode || 'source-over';
       document.getElementById('inp-layer-op').value = Math.round(active.opacity * 100);
       document.getElementById('val-layer-op').textContent = Math.round(active.opacity * 100) + '%';
+      syncRangeStepper('inp-layer-op');
       document.getElementById('btn-layer-clip').classList.toggle('active', active.clipped);
       document.getElementById('btn-layer-alpha').classList.toggle('active', active.alphaLock);
       document.getElementById('sel-layer-anim').value = active.animMode || 'inherit';
@@ -2224,6 +2234,7 @@
   function setTraceSlider(input, labelId, v) {
     input.value = v;
     document.getElementById(labelId).textContent = v;
+    syncRangeStepper(input);
   }
 
   function applyTraceStyle(id) {
@@ -2864,8 +2875,25 @@
     else if (k === 't') setTool('text');
     else if (k === 'h') setTool('hand');
     else if (k === 'j') document.getElementById('btn-jiggle-toggle').click();
-    else if (k === '[') { state.size = Math.max(1, state.size - 3); document.getElementById('inp-size').value = state.size; document.getElementById('lbl-size').textContent = state.size + ' px'; }
-    else if (k === ']') { state.size = Math.min(200, state.size + 3); document.getElementById('inp-size').value = state.size; document.getElementById('lbl-size').textContent = state.size + ' px'; }
+    else if (k === '[' || (!e.ctrlKey && !e.metaKey && k === '-')) {
+      const cur = state.tool === 'eraser' ? state.eraserSize : state.size;
+      const step = cur <= 10 ? 1 : 3;
+      const next = Math.max(1, cur - step);
+      if (state.tool === 'eraser') state.eraserSize = next;
+      else state.size = next;
+      document.getElementById('inp-size').value = next;
+      document.getElementById('lbl-size').textContent = next + ' px';
+      syncRangeStepper('inp-size');
+    } else if (k === ']' || (!e.ctrlKey && !e.metaKey && (k === '=' || k === '+'))) {
+      const cur = state.tool === 'eraser' ? state.eraserSize : state.size;
+      const step = cur < 10 ? 1 : 3;
+      const next = Math.min(200, cur + step);
+      if (state.tool === 'eraser') state.eraserSize = next;
+      else state.size = next;
+      document.getElementById('inp-size').value = next;
+      document.getElementById('lbl-size').textContent = next + ' px';
+      syncRangeStepper('inp-size');
+    }
   });
 
   window.addEventListener('keyup', e => {
@@ -3053,6 +3081,7 @@
 
     renderCbColorsList();
     drawCbSamplePreview();
+    syncAllRangeSteppers();
   }
 
   function openCustomBrushModal(editBrush = null) {
@@ -3094,6 +3123,7 @@
     cbDraft.colors.push(extras[cbDraft.colors.length % extras.length]);
     renderCbColorsList();
     drawCbSamplePreview();
+    syncAllRangeSteppers();
   };
 
   const bindCbSlider = (id, vid, prop, scale = 1, suffix = '%') => {
@@ -3752,6 +3782,7 @@
       set('thickness', Math.round(a.thickness * 100), Math.round(a.thickness * 100) + '%');
       set('amp', a.amplitude, a.amplitude + ' px');
       set('frames', a.loopFrames, a.loopFrames);
+      syncAllRangeSteppers();
       document.querySelectorAll('[data-anim-scope]').forEach(b => b.classList.toggle('active', b.dataset.animScope === a.scope));
       const playing = a.playing;
       setAnimEnabled(a.enabled);
@@ -3767,6 +3798,211 @@
     const hasContent = layerManager.layers.length > 2 ||
       layerManager.layers.some(l => l.strokes.length || l.baseVer > 0);
     return !hasContent || confirm('Gambar sekarang akan diganti, termasuk simpanan otomatisnya. Lanjutkan?\n\nBatalkan dulu bila ingin mencadangkannya lewat Ekspor → Simpan Proyek (.json).');
+  }
+
+  // --- NUMERIC STEPPER (+/- & DIRECT INPUT) FOR SLIDERS ---
+  const rangeSteppers = new Map();
+
+  function getStepDecimals(step) {
+    const s = String(step);
+    const dot = s.indexOf('.');
+    return dot >= 0 ? s.length - dot - 1 : 0;
+  }
+
+  function formatStepperValue(val, decimals) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '';
+    return decimals > 0 ? Number(n.toFixed(decimals)).toString() : String(Math.round(n));
+  }
+
+  function extractStepperUnit(text) {
+    const t = String(text || '').trim();
+    const m = t.match(/^-?\d+(?:\.\d+)?\s*(.*)$/);
+    return m ? m[1].trim() : '';
+  }
+
+  function syncRangeStepper(elOrId) {
+    const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+    if (!el) return;
+    const entry = rangeSteppers.get(el);
+    if (!entry) return;
+    if (document.activeElement === entry.input) return;
+    entry.input.value = formatStepperValue(el.value, entry.decimals);
+  }
+
+  function syncAllRangeSteppers() {
+    for (const [el, entry] of rangeSteppers.entries()) {
+      if (document.activeElement === entry.input) continue;
+      entry.input.value = formatStepperValue(el.value, entry.decimals);
+    }
+  }
+
+  function attachRangeStepper(rangeEl) {
+    if (!rangeEl || rangeSteppers.has(rangeEl) || rangeEl.id === 'cb-pad-size') return;
+
+    let displaySpan = null;
+    const sliderGroup = rangeEl.closest('.slider-group');
+    const controlRow = rangeEl.closest('.control-row');
+    const ctxLabel = rangeEl.closest('#context-bar label');
+
+    if (sliderGroup) {
+      displaySpan = sliderGroup.querySelector('.slider-header span:last-child');
+    } else if (controlRow) {
+      displaySpan = controlRow.querySelector('label > span:last-child');
+    } else if (ctxLabel) {
+      const next = rangeEl.nextElementSibling;
+      if (next && next.tagName === 'SPAN') displaySpan = next;
+    }
+    if (!displaySpan) return;
+
+    const min = rangeEl.min !== '' ? Number(rangeEl.min) : 0;
+    const max = rangeEl.max !== '' ? Number(rangeEl.max) : 100;
+    const step = rangeEl.step && rangeEl.step !== 'any' ? Number(rangeEl.step) : 1;
+    const decimals = getStepDecimals(step);
+    const unit = extractStepperUnit(displaySpan.textContent);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'num-stepper';
+
+    const btnMinus = document.createElement('button');
+    btnMinus.type = 'button';
+    btnMinus.className = 'num-stepper-btn';
+    btnMinus.textContent = '−';
+    btnMinus.title = 'Kurangi (' + step + (unit ? ' ' + unit : '') + ')';
+    btnMinus.setAttribute('aria-label', 'Kurangi nilai');
+
+    const numInp = document.createElement('input');
+    numInp.type = 'number';
+    numInp.className = 'num-stepper-input' + (min < 0 || decimals > 0 || max >= 1000 ? ' is-wide' : '');
+    numInp.min = String(min);
+    numInp.max = String(max);
+    numInp.step = String(step);
+    numInp.value = formatStepperValue(rangeEl.value, decimals);
+    numInp.inputMode = decimals > 0 ? 'decimal' : 'numeric';
+    numInp.setAttribute('aria-label', 'Ketik nilai secara langsung');
+
+    const btnPlus = document.createElement('button');
+    btnPlus.type = 'button';
+    btnPlus.className = 'num-stepper-btn';
+    btnPlus.textContent = '+';
+    btnPlus.title = 'Tambah (' + step + (unit ? ' ' + unit : '') + ')';
+    btnPlus.setAttribute('aria-label', 'Tambah nilai');
+
+    wrap.appendChild(btnMinus);
+    wrap.appendChild(numInp);
+    if (unit) {
+      const unitEl = document.createElement('span');
+      unitEl.className = 'num-stepper-unit';
+      unitEl.textContent = unit;
+      wrap.appendChild(unitEl);
+    }
+    wrap.appendChild(btnPlus);
+
+    // Prevent clicks/taps on stepper from closing popovers or triggering label focus
+    wrap.addEventListener('click', e => e.stopPropagation());
+    wrap.addEventListener('pointerdown', e => e.stopPropagation());
+
+    displaySpan.classList.add('stepper-legacy-val');
+    displaySpan.parentNode.insertBefore(wrap, displaySpan.nextSibling);
+
+    const applyRangeValue = (rawVal, emitChange) => {
+      const clamped = Math.max(min, Math.min(max, rawVal));
+      const formatted = formatStepperValue(clamped, decimals);
+      rangeEl.value = formatted;
+      numInp.value = formatted;
+      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
+      if (emitChange) rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    const bindStepButton = (btn, dir) => {
+      let holdTimer = 0;
+      let repeatTimer = 0;
+      const stop = () => {
+        clearTimeout(holdTimer);
+        clearInterval(repeatTimer);
+        holdTimer = 0;
+        repeatTimer = 0;
+      };
+      const doStep = (emitChange) => {
+        const cur = Number(rangeEl.value);
+        const next = Math.round((cur + dir * step) * Math.pow(10, decimals)) / Math.pow(10, decimals);
+        applyRangeValue(next, emitChange);
+      };
+      btn.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        doStep(false);
+        holdTimer = setTimeout(() => {
+          repeatTimer = setInterval(() => doStep(false), 65);
+        }, 360);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(evt => {
+        btn.addEventListener(evt, () => {
+          const hadActive = holdTimer || repeatTimer;
+          stop();
+          if (hadActive) rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      });
+      // Fallback for keyboard activation (Enter/Space on focused button)
+      btn.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          doStep(true);
+        }
+      });
+    };
+
+    bindStepButton(btnMinus, -1);
+    bindStepButton(btnPlus, 1);
+
+    numInp.addEventListener('input', () => {
+      if (numInp.value === '' || numInp.value === '-') return;
+      const parsed = Number(numInp.value);
+      if (!Number.isFinite(parsed)) return;
+      const clamped = Math.max(min, Math.min(max, parsed));
+      rangeEl.value = formatStepperValue(clamped, decimals);
+      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const commitTyped = () => {
+      const parsed = Number(numInp.value);
+      if (numInp.value === '' || !Number.isFinite(parsed)) {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+        return;
+      }
+      applyRangeValue(parsed, true);
+    };
+
+    numInp.addEventListener('change', commitTyped);
+    numInp.addEventListener('blur', commitTyped);
+    numInp.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        numInp.blur();
+      } else if (e.key === 'Escape') {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+        numInp.blur();
+      }
+    });
+
+    rangeEl.addEventListener('input', () => {
+      if (document.activeElement !== numInp) {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+      }
+    });
+    rangeEl.addEventListener('change', () => {
+      if (document.activeElement !== numInp) {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+      }
+    });
+
+    rangeSteppers.set(rangeEl, { input: numInp, unit, decimals });
+  }
+
+  function enhanceRangeSteppers(root = document) {
+    root.querySelectorAll('.slider-group input[type="range"], .control-row input[type="range"], #context-bar input[type="range"]').forEach(attachRangeStepper);
   }
 
   // --- INIT ---
@@ -3787,6 +4023,7 @@
     renderSwatches();
     refreshLayerUI();
     updateHistoryButtons();
+    enhanceRangeSteppers(document);
     requestAnimationFrame(tick);
     // Kunci input sampai gambar tersimpan selesai dimuat
     appEl.inert = true;
