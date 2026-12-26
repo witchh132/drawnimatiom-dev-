@@ -4,6 +4,211 @@
   const STUDIO = (global.IbisStudio = global.IbisStudio || {});
   const { Brushes, Animator, LayerManager, Filters, Tools, Export, AutoTrace } = STUDIO;
 
+  // --- NUMERIC STEPPER (+/- & DIRECT INPUT) FOR SLIDERS ---
+  const rangeSteppers = new Map();
+
+  function getStepDecimals(step) {
+    const s = String(step);
+    const dot = s.indexOf('.');
+    return dot >= 0 ? s.length - dot - 1 : 0;
+  }
+
+  function formatStepperValue(val, decimals) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '';
+    return decimals > 0 ? Number(n.toFixed(decimals)).toString() : String(Math.round(n));
+  }
+
+  function extractStepperUnit(text) {
+    const t = String(text || '').trim();
+    const m = t.match(/^-?\d+(?:\.\d+)?\s*(.*)$/);
+    return m ? m[1].trim() : '';
+  }
+
+  function syncRangeStepper(elOrId) {
+    const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+    if (!el) return;
+    const entry = rangeSteppers.get(el);
+    if (!entry) return;
+    if (document.activeElement === entry.input) return;
+    entry.input.value = formatStepperValue(el.value, entry.decimals);
+  }
+
+  function syncAllRangeSteppers() {
+    for (const [el, entry] of rangeSteppers.entries()) {
+      if (document.activeElement === entry.input) continue;
+      entry.input.value = formatStepperValue(el.value, entry.decimals);
+    }
+  }
+
+  function attachRangeStepper(rangeEl) {
+    if (!rangeEl || rangeSteppers.has(rangeEl) || rangeEl.id === 'cb-pad-size') return;
+
+    let displaySpan = null;
+    const sliderGroup = rangeEl.closest('.slider-group');
+    const controlRow = rangeEl.closest('.control-row');
+    const ctxLabel = rangeEl.closest('#context-bar label');
+
+    if (sliderGroup) {
+      displaySpan = sliderGroup.querySelector('.slider-header span:last-child');
+    } else if (controlRow) {
+      displaySpan = controlRow.querySelector('label > span:last-child');
+    } else if (ctxLabel) {
+      const next = rangeEl.nextElementSibling;
+      if (next && next.tagName === 'SPAN') displaySpan = next;
+    }
+    if (!displaySpan) return;
+
+    const min = rangeEl.min !== '' ? Number(rangeEl.min) : 0;
+    const max = rangeEl.max !== '' ? Number(rangeEl.max) : 100;
+    const step = rangeEl.step && rangeEl.step !== 'any' ? Number(rangeEl.step) : 1;
+    const decimals = getStepDecimals(step);
+    const unit = extractStepperUnit(displaySpan.textContent);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'num-stepper';
+
+    const btnMinus = document.createElement('button');
+    btnMinus.type = 'button';
+    btnMinus.className = 'num-stepper-btn';
+    btnMinus.textContent = '−';
+    btnMinus.title = 'Kurangi (' + step + (unit ? ' ' + unit : '') + ')';
+    btnMinus.setAttribute('aria-label', 'Kurangi nilai');
+
+    const numInp = document.createElement('input');
+    numInp.type = 'number';
+    numInp.className = 'num-stepper-input' + (min < 0 || decimals > 0 || max >= 1000 ? ' is-wide' : '');
+    numInp.min = String(min);
+    numInp.max = String(max);
+    numInp.step = String(step);
+    numInp.value = formatStepperValue(rangeEl.value, decimals);
+    numInp.inputMode = decimals > 0 ? 'decimal' : 'numeric';
+    numInp.setAttribute('aria-label', 'Ketik nilai secara langsung');
+
+    const btnPlus = document.createElement('button');
+    btnPlus.type = 'button';
+    btnPlus.className = 'num-stepper-btn';
+    btnPlus.textContent = '+';
+    btnPlus.title = 'Tambah (' + step + (unit ? ' ' + unit : '') + ')';
+    btnPlus.setAttribute('aria-label', 'Tambah nilai');
+
+    wrap.appendChild(btnMinus);
+    wrap.appendChild(numInp);
+    if (unit) {
+      const unitEl = document.createElement('span');
+      unitEl.className = 'num-stepper-unit';
+      unitEl.textContent = unit;
+      wrap.appendChild(unitEl);
+    }
+    wrap.appendChild(btnPlus);
+
+    // Prevent clicks/taps on stepper from closing popovers or triggering label focus
+    wrap.addEventListener('click', e => e.stopPropagation());
+    wrap.addEventListener('pointerdown', e => e.stopPropagation());
+
+    displaySpan.classList.add('stepper-legacy-val');
+    displaySpan.parentNode.insertBefore(wrap, displaySpan.nextSibling);
+
+    const applyRangeValue = (rawVal, emitChange) => {
+      const clamped = Math.max(min, Math.min(max, rawVal));
+      const formatted = formatStepperValue(clamped, decimals);
+      rangeEl.value = formatted;
+      numInp.value = formatted;
+      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
+      if (emitChange) rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    const bindStepButton = (btn, dir) => {
+      let holdTimer = 0;
+      let repeatTimer = 0;
+      const stop = () => {
+        clearTimeout(holdTimer);
+        clearInterval(repeatTimer);
+        holdTimer = 0;
+        repeatTimer = 0;
+      };
+      const doStep = (emitChange) => {
+        const cur = Number(rangeEl.value);
+        const next = Math.round((cur + dir * step) * Math.pow(10, decimals)) / Math.pow(10, decimals);
+        applyRangeValue(next, emitChange);
+      };
+      btn.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        doStep(false);
+        holdTimer = setTimeout(() => {
+          repeatTimer = setInterval(() => doStep(false), 65);
+        }, 360);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(evt => {
+        btn.addEventListener(evt, () => {
+          const hadActive = holdTimer || repeatTimer;
+          stop();
+          if (hadActive) rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      });
+      // Fallback for keyboard activation (Enter/Space on focused button)
+      btn.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          doStep(true);
+        }
+      });
+    };
+
+    bindStepButton(btnMinus, -1);
+    bindStepButton(btnPlus, 1);
+
+    numInp.addEventListener('input', () => {
+      if (numInp.value === '' || numInp.value === '-') return;
+      const parsed = Number(numInp.value);
+      if (!Number.isFinite(parsed)) return;
+      const clamped = Math.max(min, Math.min(max, parsed));
+      rangeEl.value = formatStepperValue(clamped, decimals);
+      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const commitTyped = () => {
+      const parsed = Number(numInp.value);
+      if (numInp.value === '' || !Number.isFinite(parsed)) {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+        return;
+      }
+      applyRangeValue(parsed, true);
+    };
+
+    numInp.addEventListener('change', commitTyped);
+    numInp.addEventListener('blur', commitTyped);
+    numInp.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        numInp.blur();
+      } else if (e.key === 'Escape') {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+        numInp.blur();
+      }
+    });
+
+    rangeEl.addEventListener('input', () => {
+      if (document.activeElement !== numInp) {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+      }
+    });
+    rangeEl.addEventListener('change', () => {
+      if (document.activeElement !== numInp) {
+        numInp.value = formatStepperValue(rangeEl.value, decimals);
+      }
+    });
+
+    rangeSteppers.set(rangeEl, { input: numInp, unit, decimals });
+  }
+
+  function enhanceRangeSteppers(root = document) {
+    root.querySelectorAll('.slider-group input[type="range"], .control-row input[type="range"], #context-bar input[type="range"]').forEach(attachRangeStepper);
+  }
+
   // --- APP STATE ---
   const state = {
     tool: 'brush', // brush, eraser, smudge, fill, eyedropper, lasso, transform, shape, text, hand
@@ -3798,211 +4003,6 @@
     const hasContent = layerManager.layers.length > 2 ||
       layerManager.layers.some(l => l.strokes.length || l.baseVer > 0);
     return !hasContent || confirm('Gambar sekarang akan diganti, termasuk simpanan otomatisnya. Lanjutkan?\n\nBatalkan dulu bila ingin mencadangkannya lewat Ekspor → Simpan Proyek (.json).');
-  }
-
-  // --- NUMERIC STEPPER (+/- & DIRECT INPUT) FOR SLIDERS ---
-  const rangeSteppers = new Map();
-
-  function getStepDecimals(step) {
-    const s = String(step);
-    const dot = s.indexOf('.');
-    return dot >= 0 ? s.length - dot - 1 : 0;
-  }
-
-  function formatStepperValue(val, decimals) {
-    const n = Number(val);
-    if (!Number.isFinite(n)) return '';
-    return decimals > 0 ? Number(n.toFixed(decimals)).toString() : String(Math.round(n));
-  }
-
-  function extractStepperUnit(text) {
-    const t = String(text || '').trim();
-    const m = t.match(/^-?\d+(?:\.\d+)?\s*(.*)$/);
-    return m ? m[1].trim() : '';
-  }
-
-  function syncRangeStepper(elOrId) {
-    const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
-    if (!el) return;
-    const entry = rangeSteppers.get(el);
-    if (!entry) return;
-    if (document.activeElement === entry.input) return;
-    entry.input.value = formatStepperValue(el.value, entry.decimals);
-  }
-
-  function syncAllRangeSteppers() {
-    for (const [el, entry] of rangeSteppers.entries()) {
-      if (document.activeElement === entry.input) continue;
-      entry.input.value = formatStepperValue(el.value, entry.decimals);
-    }
-  }
-
-  function attachRangeStepper(rangeEl) {
-    if (!rangeEl || rangeSteppers.has(rangeEl) || rangeEl.id === 'cb-pad-size') return;
-
-    let displaySpan = null;
-    const sliderGroup = rangeEl.closest('.slider-group');
-    const controlRow = rangeEl.closest('.control-row');
-    const ctxLabel = rangeEl.closest('#context-bar label');
-
-    if (sliderGroup) {
-      displaySpan = sliderGroup.querySelector('.slider-header span:last-child');
-    } else if (controlRow) {
-      displaySpan = controlRow.querySelector('label > span:last-child');
-    } else if (ctxLabel) {
-      const next = rangeEl.nextElementSibling;
-      if (next && next.tagName === 'SPAN') displaySpan = next;
-    }
-    if (!displaySpan) return;
-
-    const min = rangeEl.min !== '' ? Number(rangeEl.min) : 0;
-    const max = rangeEl.max !== '' ? Number(rangeEl.max) : 100;
-    const step = rangeEl.step && rangeEl.step !== 'any' ? Number(rangeEl.step) : 1;
-    const decimals = getStepDecimals(step);
-    const unit = extractStepperUnit(displaySpan.textContent);
-
-    const wrap = document.createElement('div');
-    wrap.className = 'num-stepper';
-
-    const btnMinus = document.createElement('button');
-    btnMinus.type = 'button';
-    btnMinus.className = 'num-stepper-btn';
-    btnMinus.textContent = '−';
-    btnMinus.title = 'Kurangi (' + step + (unit ? ' ' + unit : '') + ')';
-    btnMinus.setAttribute('aria-label', 'Kurangi nilai');
-
-    const numInp = document.createElement('input');
-    numInp.type = 'number';
-    numInp.className = 'num-stepper-input' + (min < 0 || decimals > 0 || max >= 1000 ? ' is-wide' : '');
-    numInp.min = String(min);
-    numInp.max = String(max);
-    numInp.step = String(step);
-    numInp.value = formatStepperValue(rangeEl.value, decimals);
-    numInp.inputMode = decimals > 0 ? 'decimal' : 'numeric';
-    numInp.setAttribute('aria-label', 'Ketik nilai secara langsung');
-
-    const btnPlus = document.createElement('button');
-    btnPlus.type = 'button';
-    btnPlus.className = 'num-stepper-btn';
-    btnPlus.textContent = '+';
-    btnPlus.title = 'Tambah (' + step + (unit ? ' ' + unit : '') + ')';
-    btnPlus.setAttribute('aria-label', 'Tambah nilai');
-
-    wrap.appendChild(btnMinus);
-    wrap.appendChild(numInp);
-    if (unit) {
-      const unitEl = document.createElement('span');
-      unitEl.className = 'num-stepper-unit';
-      unitEl.textContent = unit;
-      wrap.appendChild(unitEl);
-    }
-    wrap.appendChild(btnPlus);
-
-    // Prevent clicks/taps on stepper from closing popovers or triggering label focus
-    wrap.addEventListener('click', e => e.stopPropagation());
-    wrap.addEventListener('pointerdown', e => e.stopPropagation());
-
-    displaySpan.classList.add('stepper-legacy-val');
-    displaySpan.parentNode.insertBefore(wrap, displaySpan.nextSibling);
-
-    const applyRangeValue = (rawVal, emitChange) => {
-      const clamped = Math.max(min, Math.min(max, rawVal));
-      const formatted = formatStepperValue(clamped, decimals);
-      rangeEl.value = formatted;
-      numInp.value = formatted;
-      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
-      if (emitChange) rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-
-    const bindStepButton = (btn, dir) => {
-      let holdTimer = 0;
-      let repeatTimer = 0;
-      const stop = () => {
-        clearTimeout(holdTimer);
-        clearInterval(repeatTimer);
-        holdTimer = 0;
-        repeatTimer = 0;
-      };
-      const doStep = (emitChange) => {
-        const cur = Number(rangeEl.value);
-        const next = Math.round((cur + dir * step) * Math.pow(10, decimals)) / Math.pow(10, decimals);
-        applyRangeValue(next, emitChange);
-      };
-      btn.addEventListener('pointerdown', e => {
-        e.preventDefault();
-        e.stopPropagation();
-        doStep(false);
-        holdTimer = setTimeout(() => {
-          repeatTimer = setInterval(() => doStep(false), 65);
-        }, 360);
-      });
-      ['pointerup', 'pointerleave', 'pointercancel'].forEach(evt => {
-        btn.addEventListener(evt, () => {
-          const hadActive = holdTimer || repeatTimer;
-          stop();
-          if (hadActive) rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-      });
-      // Fallback for keyboard activation (Enter/Space on focused button)
-      btn.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          doStep(true);
-        }
-      });
-    };
-
-    bindStepButton(btnMinus, -1);
-    bindStepButton(btnPlus, 1);
-
-    numInp.addEventListener('input', () => {
-      if (numInp.value === '' || numInp.value === '-') return;
-      const parsed = Number(numInp.value);
-      if (!Number.isFinite(parsed)) return;
-      const clamped = Math.max(min, Math.min(max, parsed));
-      rangeEl.value = formatStepperValue(clamped, decimals);
-      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
-    const commitTyped = () => {
-      const parsed = Number(numInp.value);
-      if (numInp.value === '' || !Number.isFinite(parsed)) {
-        numInp.value = formatStepperValue(rangeEl.value, decimals);
-        return;
-      }
-      applyRangeValue(parsed, true);
-    };
-
-    numInp.addEventListener('change', commitTyped);
-    numInp.addEventListener('blur', commitTyped);
-    numInp.addEventListener('keydown', e => {
-      e.stopPropagation();
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        numInp.blur();
-      } else if (e.key === 'Escape') {
-        numInp.value = formatStepperValue(rangeEl.value, decimals);
-        numInp.blur();
-      }
-    });
-
-    rangeEl.addEventListener('input', () => {
-      if (document.activeElement !== numInp) {
-        numInp.value = formatStepperValue(rangeEl.value, decimals);
-      }
-    });
-    rangeEl.addEventListener('change', () => {
-      if (document.activeElement !== numInp) {
-        numInp.value = formatStepperValue(rangeEl.value, decimals);
-      }
-    });
-
-    rangeSteppers.set(rangeEl, { input: numInp, unit, decimals });
-  }
-
-  function enhanceRangeSteppers(root = document) {
-    root.querySelectorAll('.slider-group input[type="range"], .control-row input[type="range"], #context-bar input[type="range"]').forEach(attachRangeStepper);
   }
 
   // --- INIT ---
